@@ -87,6 +87,7 @@ target/
 # Environment files
 .env
 .env.*
+!.env.example
 
 # IDEs
 .idea/

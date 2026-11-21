@@ -3,7 +3,7 @@
 import json
 import time
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import pytest
 from kafka import KafkaProducer
@@ -31,12 +31,15 @@ from lumigrid.trading.interval_manager import IntervalManager
 from scripts.seed_database import (
     GEN_A_ID,
     GEN_B_ID,
+    GEN_H_ID,
     METER_A_ID,
     METER_B_ID,
     METER_C_ID,
+    METER_H_ID,
     PARTICIPANT_A_ID,
     PARTICIPANT_B_ID,
     PARTICIPANT_C_ID,
+    PARTICIPANT_H_ID,
     seed_database,
 )
 
@@ -209,3 +212,148 @@ def test_replaying_completed_interval_creates_no_duplicate_trades(clean_environm
     with get_db_session() as session:
         trade_count_after = session.query(Trade).count()
         assert trade_count_after == trade_count_before
+
+
+def test_cross_region_isolation_in_pipeline(clean_environment):
+    """Participants in NORTH_FINLAND and SOUTH_WEST_FINLAND never trade with each other."""
+    interval = datetime(2026, 11, 21, 15, 0, tzinfo=timezone.utc)
+
+    with get_readings_db_session() as r_session:
+        # SOUTH_WEST_FINLAND consumer C needs 5 kWh
+        r_session.add(Reading(device_id=METER_C_ID, interval_start=interval, consumed_kwh=Decimal("5.0000")))
+        # NORTH_FINLAND prosumer H has surplus 5 kWh
+        r_session.add(Reading(device_id=GEN_H_ID, interval_start=interval, produced_kwh=Decimal("6.0000")))
+        r_session.add(Reading(device_id=METER_H_ID, interval_start=interval, consumed_kwh=Decimal("1.0000")))
+        r_session.commit()
+
+    sw_res = IntervalManager(region_id="SOUTH_WEST_FINLAND").process_interval(interval)
+    nf_res = IntervalManager(region_id="NORTH_FINLAND").process_interval(interval)
+
+    assert sw_res["trades_count"] == 0
+    assert nf_res["trades_count"] == 0
+
+    with get_db_session() as session:
+        assert session.query(Trade).count() == 0
+        c_wallet = session.get(Wallet, PARTICIPANT_C_ID)
+        h_wallet = session.get(Wallet, PARTICIPANT_H_ID)
+        assert c_wallet.balance_eur == Decimal("5.000000")
+        assert h_wallet.balance_eur == Decimal("20.000000")
+
+
+def test_db_failure_rollback_no_partial_settlement(clean_environment):
+    """A database failure during settlement rolls back the entire trade atomically."""
+    from lumigrid.trading.matching_engine import MatchProposal
+    from lumigrid.trading.settlement import settle_single_trade
+
+    interval = datetime(2026, 11, 21, 15, 15, tzinfo=timezone.utc)
+    buy_order_id = uuid.uuid4()
+    sell_order_id = uuid.uuid4()
+
+    with get_db_session() as session:
+        session.add(Order(
+            id=buy_order_id,
+            participant_id=PARTICIPANT_C_ID,
+            region_id="SOUTH_WEST_FINLAND",
+            interval_start=interval,
+            side=OrderSide.BUY,
+            initial_kwh=Decimal("2.0000"),
+            remaining_kwh=Decimal("2.0000"),
+            price_eur_kwh=None,
+            status=OrderStatus.OPEN,
+        ))
+        session.add(Order(
+            id=sell_order_id,
+            participant_id=PARTICIPANT_B_ID,
+            region_id="SOUTH_WEST_FINLAND",
+            interval_start=interval,
+            side=OrderSide.SELL,
+            initial_kwh=Decimal("2.0000"),
+            remaining_kwh=Decimal("2.0000"),
+            price_eur_kwh=Decimal("0.200000"),
+            status=OrderStatus.OPEN,
+        ))
+        session.commit()
+
+    proposal = MatchProposal(
+        buy_order_id=buy_order_id,
+        sell_order_id=sell_order_id,
+        buyer_id=PARTICIPANT_C_ID,
+        seller_id=PARTICIPANT_B_ID,
+        region_id="SOUTH_WEST_FINLAND",
+        interval_start=interval,
+        kwh=Decimal("2.0000"),
+        price_eur_kwh=Decimal("0.200000"),
+        amount_eur=Decimal("0.400000"),
+    )
+
+    with pytest.raises(RuntimeError, match="Simulated DB failure"):
+        with get_db_session() as session:
+            orig_flush = session.flush
+
+            def fail_on_flush(*args, **kwargs):
+                orig_flush(*args, **kwargs)
+                raise RuntimeError("Simulated DB failure")
+
+            session.flush = fail_on_flush
+            settle_single_trade(session, proposal)
+
+    with get_db_session() as session:
+        assert session.query(Trade).count() == 0
+        assert session.query(WalletLedger).count() == 0
+        assert session.get(Wallet, PARTICIPANT_C_ID).balance_eur == Decimal("5.000000")
+        assert session.get(Wallet, PARTICIPANT_B_ID).balance_eur == Decimal("0.000000")
+        assert session.get(Order, buy_order_id).remaining_kwh == Decimal("2.0000")
+        assert session.get(Order, sell_order_id).remaining_kwh == Decimal("2.0000")
+
+
+def test_engine_restart_mid_processing_recovery(clean_environment):
+    """If the engine crashes while PROCESSING after creating orders, restarting recovers cleanly without duplicates."""
+    region = "SOUTH_WEST_FINLAND"
+    interval = datetime(2026, 11, 21, 15, 30, tzinfo=timezone.utc)
+
+    # Seed readings for A, B, C
+    with get_readings_db_session() as r_session:
+        r_session.add(Reading(device_id=GEN_A_ID, interval_start=interval, produced_kwh=Decimal("6.0000")))
+        r_session.add(Reading(device_id=METER_A_ID, interval_start=interval, consumed_kwh=Decimal("2.0000")))
+        r_session.add(Reading(device_id=GEN_B_ID, interval_start=interval, produced_kwh=Decimal("3.0000")))
+        r_session.add(Reading(device_id=METER_B_ID, interval_start=interval, consumed_kwh=Decimal("1.0000")))
+        r_session.add(Reading(device_id=METER_C_ID, interval_start=interval, consumed_kwh=Decimal("5.0000")))
+        r_session.commit()
+
+    # Simulate a crashed engine: stale PROCESSING interval_run + pre-existing orders
+    with get_db_session() as session:
+        session.add(IntervalRun(
+            region_id=region,
+            interval_start=interval,
+            status=IntervalStatus.PROCESSING,
+            started_at=datetime.now(timezone.utc) - timedelta(minutes=10),
+        ))
+        session.add(Order(
+            participant_id=PARTICIPANT_A_ID,
+            region_id=region,
+            interval_start=interval,
+            side=OrderSide.SELL,
+            initial_kwh=Decimal("4.0000"),
+            remaining_kwh=Decimal("4.0000"),
+            price_eur_kwh=Decimal("0.240000"),
+            status=OrderStatus.OPEN,
+        ))
+        session.commit()
+
+    # Restarted engine recovers and completes the interval
+    res = IntervalManager(region_id=region).process_interval(interval)
+    assert res["status"] == "completed"
+    assert res["trades_count"] == 2
+
+    with get_db_session() as session:
+        # Still only 3 orders (A's existing order was reused, not duplicated)
+        assert session.query(Order).filter(Order.interval_start == interval).count() == 3
+        assert session.query(Trade).count() == 2
+        assert session.get(Wallet, PARTICIPANT_A_ID).balance_eur == Decimal("0.720000")
+        assert session.get(Wallet, PARTICIPANT_B_ID).balance_eur == Decimal("0.400000")
+        assert session.get(Wallet, PARTICIPANT_C_ID).balance_eur == Decimal("3.880000")
+        run = session.query(IntervalRun).filter(
+            IntervalRun.region_id == region,
+            IntervalRun.interval_start == interval,
+        ).one()
+        assert run.status == IntervalStatus.COMPLETED

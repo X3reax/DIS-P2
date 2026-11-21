@@ -12,6 +12,9 @@ from sqlalchemy.orm import Session
 
 from lumigrid.config import round_energy, round_money
 from lumigrid.models import (
+    Device,
+    DeviceType,
+    Installation,
     MarketParticipant,
     Order,
     OrderStatus,
@@ -128,6 +131,39 @@ def settle_single_trade(
     if not seller.sell_enabled:
         logger.warning("Seller %s trading permissions disabled (sell_enabled=False)", seller_id)
         return None
+
+    # Recheck seller's supplying devices and price snapshot when devices are registered
+    supply_devices = list(
+        session.scalars(
+            select(Device)
+            .join(Installation, Device.installation_id == Installation.id)
+            .where(
+                Installation.participant_id == seller_id,
+                Device.device_type.in_([DeviceType.GENERATOR, DeviceType.BATTERY]),
+            )
+        ).all()
+    )
+    if supply_devices:
+        active_priced = [
+            d for d in supply_devices if d.active and d.selling_price_eur_kwh is not None
+        ]
+        if not active_priced:
+            logger.warning(
+                "Seller %s has no active priced supplying devices; rejecting stale offer %s",
+                seller_id,
+                sell_order_id,
+            )
+            return None
+        prices = [round_money(d.selling_price_eur_kwh) for d in active_priced]
+        if round_money(proposal.price_eur_kwh) < min(prices) or round_money(proposal.price_eur_kwh) > max(prices):
+            logger.warning(
+                "Offer price %s for sell order %s is outside current active device price range %s..%s; rejecting stale offer",
+                proposal.price_eur_kwh,
+                sell_order_id,
+                min(prices),
+                max(prices),
+            )
+            return None
 
     # 3. Lock wallets in ascending participant ID order
     stmt_w1 = select(Wallet).where(Wallet.participant_id == first_p_id).with_for_update()

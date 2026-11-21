@@ -8,6 +8,9 @@ import pytest
 from lumigrid.config import round_money, round_energy
 from lumigrid.database import get_db_session
 from lumigrid.models import (
+    Device,
+    DeviceType,
+    Installation,
     MarketParticipant,
     Wallet,
     Order,
@@ -26,6 +29,8 @@ def clean_db():
         session.query(WalletLedger).delete()
         session.query(Trade).delete()
         session.query(Order).delete()
+        session.query(Device).delete()
+        session.query(Installation).delete()
         session.query(Wallet).delete()
         session.query(MarketParticipant).delete()
         session.commit()
@@ -34,6 +39,8 @@ def clean_db():
         session.query(WalletLedger).delete()
         session.query(Trade).delete()
         session.query(Order).delete()
+        session.query(Device).delete()
+        session.query(Installation).delete()
         session.query(Wallet).delete()
         session.query(MarketParticipant).delete()
         session.commit()
@@ -249,3 +256,79 @@ def test_expire_unmatched_orders(clean_db):
         assert len(orders) == 1
         assert orders[0].status == OrderStatus.EXPIRED
         assert orders[0].remaining_kwh == Decimal("2.0000")
+
+
+def test_stale_device_price_rejected(clean_db):
+    """Settlement rejects a sell offer whose price no longer matches active supplying devices."""
+    interval_start = datetime(2026, 11, 21, 14, 15, tzinfo=timezone.utc)
+    region = "SOUTH_WEST_FINLAND"
+
+    buyer_id = uuid.uuid4()
+    seller_id = uuid.uuid4()
+    inst_id = uuid.uuid4()
+    dev_id = uuid.uuid4()
+    buy_order_id = uuid.uuid4()
+    sell_order_id = uuid.uuid4()
+
+    with get_db_session() as session:
+        session.add(MarketParticipant(id=buyer_id, name="Buyer", region_id=region))
+        session.add(Wallet(participant_id=buyer_id, balance_eur=Decimal("10.000000")))
+
+        session.add(MarketParticipant(id=seller_id, name="Seller", region_id=region))
+        session.add(Wallet(participant_id=seller_id, balance_eur=Decimal("0.000000")))
+        session.add(Installation(id=inst_id, participant_id=seller_id, name="Solar"))
+        # Device price changed to 0.30, while order snapshot was 0.20
+        session.add(Device(
+            id=dev_id,
+            installation_id=inst_id,
+            device_type=DeviceType.GENERATOR,
+            name="Solar Gen",
+            active=True,
+            selling_price_eur_kwh=Decimal("0.300000"),
+            production_max_kw=Decimal("10.0"),
+        ))
+
+        session.add(Order(
+            id=buy_order_id,
+            participant_id=buyer_id,
+            region_id=region,
+            interval_start=interval_start,
+            side=OrderSide.BUY,
+            initial_kwh=Decimal("2.0000"),
+            remaining_kwh=Decimal("2.0000"),
+            price_eur_kwh=None,
+            status=OrderStatus.OPEN,
+        ))
+        session.add(Order(
+            id=sell_order_id,
+            participant_id=seller_id,
+            region_id=region,
+            interval_start=interval_start,
+            side=OrderSide.SELL,
+            initial_kwh=Decimal("2.0000"),
+            remaining_kwh=Decimal("2.0000"),
+            price_eur_kwh=Decimal("0.200000"),
+            status=OrderStatus.OPEN,
+        ))
+        session.commit()
+
+    proposal = MatchProposal(
+        buy_order_id=buy_order_id,
+        sell_order_id=sell_order_id,
+        buyer_id=buyer_id,
+        seller_id=seller_id,
+        region_id=region,
+        interval_start=interval_start,
+        kwh=Decimal("2.0000"),
+        price_eur_kwh=Decimal("0.200000"),
+        amount_eur=Decimal("0.400000"),
+    )
+
+    with get_db_session() as session:
+        trades = settle_proposals(session, [proposal])
+        session.commit()
+    assert len(trades) == 0
+
+    with get_db_session() as session:
+        assert session.query(Trade).count() == 0
+        assert session.get(Wallet, buyer_id).balance_eur == Decimal("10.000000")
