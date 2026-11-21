@@ -1,0 +1,25 @@
+# Docker ignore patterns for DIS‑P2
+# Exclude git metadata
+.git
+.gitignore
+# Python artefacts
+__pycache__/
+*.py[cod]
+*.pyo
+# Build artefacts
+*.egg-info/
+*.dist-info/
+build/
+*.egg
+# Development files
+.env
+*.env
+# Test and docs artefacts
+tests/__pycache__/
+*.log
+# Docker artefacts
+docker-compose.yml
+compose.yaml
+# IDE specific files
+.vscode/
+.idea/
