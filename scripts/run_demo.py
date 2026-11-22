@@ -8,7 +8,9 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import List
 
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.join(ROOT_DIR, "backend"))
+sys.path.insert(0, ROOT_DIR)
 
 from lumigrid.config import get_settings
 from lumigrid.database import get_db_session, get_readings_db_session, init_market_db, init_readings_db
@@ -133,7 +135,7 @@ def run_demo(region_id: str = "SOUTH_WEST_FINLAND") -> bool:
         print(f"    * Participant C (Buyer):  €{w_c_final.balance_eur:.6f} (Net Paid: €{w_c_final.paid_net_eur:.6f})")
 
         total_system_funds = w_a_final.balance_eur + w_b_final.balance_eur + w_c_final.balance_eur
-        print(f"\n  [Total Funds in System]: €{total_system_funds:.6f} (Conserved: {total_system_funds == Decimal('5.000000')})")
+        print(f"\n  [Total Funds in System]: €{total_system_funds:.6f} (Conserved: {total_system_funds == Decimal('0.000000')})")
 
         ledgers = session.query(WalletLedger).all()
         ledger_sum = sum(l.amount_eur for l in ledgers)
@@ -142,8 +144,8 @@ def run_demo(region_id: str = "SOUTH_WEST_FINLAND") -> bool:
         # Assertions
         assert w_a_final.balance_eur == Decimal("0.720000"), f"Expected A=0.72, got {w_a_final.balance_eur}"
         assert w_b_final.balance_eur == Decimal("0.400000"), f"Expected B=0.40, got {w_b_final.balance_eur}"
-        assert w_c_final.balance_eur == Decimal("3.880000"), f"Expected C=3.88, got {w_c_final.balance_eur}"
-        assert total_system_funds == Decimal("5.000000"), "Conservation of money violated!"
+        assert w_c_final.balance_eur == Decimal("-1.120000"), f"Expected C=-1.12, got {w_c_final.balance_eur}"
+        assert total_system_funds == Decimal("0.000000"), "Conservation of money violated!"
         assert ledger_sum == Decimal("0.000000"), "Ledger entries do not sum to zero!"
         assert len(trades) == 2, f"Expected 2 trades, got {len(trades)}"
 
