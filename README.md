@@ -1,18 +1,8 @@
-# LumiGrid — Distributed Electricity Trading Engine (Mockup)
+# LumiGrid — Distributed Electricity Trading Engine & Mockup Platform
 
-**LumiGrid** is a Python-based regional electricity trading engine mockup built with **FastAPI**, **SQLAlchemy**, **Alembic**, **PostgreSQL**, **TimescaleDB**, and **Apache Kafka**, orchestrated with **Docker Compose**.
+**LumiGrid** is a full-stack distributed electricity trading mockup built with **FastAPI**, **SQLAlchemy**, **Alembic**, **PostgreSQL**, **TimescaleDB**, **Apache Kafka**, and a **vanilla ES6/SVG Frontend SPA**, orchestrated strictly with **Docker Compose**.
 
-> **Prototype disclaimer:** This repository is a local demonstration and architectural mockup. It does not implement user authentication/authorization, real payment processing, smart-meter hardware integration, or live grid control, and is not suitable for a regulated electricity marketplace.
-
----
-
-## Features
-
-- **Smart-meter simulator (`lumigrid.simulator`)**: Publishes deterministic 15-minute UTC interval readings (`ReadingEvent`) to regional Kafka topics (`DEMO` accelerated mode or 15-minute normal mode).
-- **Kafka reading consumer (`lumigrid.ingestion`)**: Validates devices/regions, writes readings idempotently to TimescaleDB, and commits Kafka offsets only after DB persistence.
-- **Trading engine (`lumigrid.trading`)**: Claims completed intervals (`interval_runs`), computes net kWh positions, generates buy/sell orders, matches regional orders by price-time priority, and executes atomic ACID settlements in PostgreSQL.
-- **Read-only inspection API (`lumigrid.api`)**: Exposes FastAPI endpoints to inspect participants, wallets, orders, trades, interval runs, and regional summaries.
-- **Multi-region isolation**: Configurable via `REGION_ID` (`SOUTH_WEST_FINLAND`, `NORTH_FINLAND`, `SOUTH_EAST_FINLAND`) with independent regional stacks in [compose.multiregion.yaml](compose.multiregion.yaml).
+> **Prototype disclaimer:** This repository is a local demonstration and architectural mockup. It is not deployed in production and is not intended for a regulated live electricity marketplace.
 
 ---
 
@@ -23,61 +13,41 @@
    cp .env.example .env
    ```
 
-2. **Build and start the stack:**
+2. **Start the single-region full stack (Global API + Web UI on `http://localhost:8000`, Regional API on `:8001`, Analysis API on `:8004`):**
    ```bash
-   docker compose up -d --build api reading-consumer meter-simulator trading-engine
-   ```
-   *(The `init-db` service automatically runs `alembic upgrade head` and `python scripts/seed_database.py` before starting the application services.)*
-
-3. **Observe logs and verify readings/trading:**
-   ```bash
-   docker compose ps
-   docker compose logs -f trading-engine
+   docker compose up -d --build global-api regional-api analysis-api reading-consumer meter-simulator trading-engine
    ```
 
-4. **Query the inspection API (`http://localhost:8000`):**
+3. **Or start the 3-region isolated deployment (`SOUTH_WEST_FINLAND`, `NORTH_FINLAND`, `SOUTH_EAST_FINLAND`):**
    ```bash
-   curl -s http://localhost:8000/health
-   curl -s http://localhost:8000/v1/participants
-   curl -s http://localhost:8000/v1/orders
-   curl -s http://localhost:8000/v1/trades
-   curl -s http://localhost:8000/v1/intervals
-   curl -s http://localhost:8000/v1/regions/SOUTH_WEST_FINLAND/summary
+   docker compose -f compose.multiregion.yaml up -d --build
    ```
-   Interactive OpenAPI documentation is available at `http://localhost:8000/docs`.
+   Open **http://localhost:8000** in your browser. The Sign-in screen includes one-click **Quick Demo Accounts** for Market Participants across regions and Administrators at levels 1, 2, and 5.
 
-5. **Run the automated test suite in Docker:**
+4. **Run the automated test suite in Docker:**
    ```bash
    docker compose up --force-recreate test
    ```
-   > **Note:** Integration tests reset and clean database tables. To resume the live demo afterward, re-seed the database:
-   > ```bash
-   > docker compose up init-db
-   > ```
+   *(Integration tests reset and clean database tables. To resume the live demo afterward, re-seed with `docker compose up init-db`.)*
 
-6. **Reset the environment:**
+5. **Reset the environment:**
    ```bash
    docker compose down -v
    ```
 
 ---
 
-## Multi-Region Deployment
+## Demo Credentials
 
-To run independent stacks for `SOUTH_WEST_FINLAND`, `NORTH_FINLAND`, and `SOUTH_EAST_FINLAND` simultaneously:
-```bash
-docker compose -f compose.multiregion.yaml up -d --build
-```
+- **Market Participants** (password `password123`):
+  - `alex.rivera@lumigrid.fi` (South-West Finland, Solar Prosumer)
+  - `elena.nieminen@lumigrid.fi` (South-West Finland, Battery Prosumer)
+  - `laura.virtanen@lumigrid.fi` (South-West Finland, Consumer)
+  - `olli.makinen@lumigrid.fi` (North Finland, Wind Prosumer)
+  - `jukka.heikkinen@lumigrid.fi` (South-East Finland, Solar Prosumer)
+- **Administrators**:
+  - `sam.taylor@lumigrid.fi` / `admin123` (Level 5 — full privileges)
+  - `operator@lumigrid.fi` / `operator123` (Level 2 — toggle participant buy/sell flags)
+  - `analyst@lumigrid.fi` / `analyst123` (Level 1 — read-only supervision & analysis)
 
----
-
-## Design Assumptions & Mockup Simplifications
-
-- **Single transactional PostgreSQL + TimescaleDB per region:** Participants, installations, devices, wallets, orders, trades, wallet ledger, and interval runs share one PostgreSQL database (`lumigrid_market`) so trade settlement executes in a single ACID transaction. Readings live in a separate TimescaleDB database (`lumigrid_readings`).
-- **Consumption `METER` device type:** Added alongside `GENERATOR` and `BATTERY` so each participant has one designated consumption meter.
-- **Battery `discharged_kwh` field:** Explicitly distinguishes discharged supply from `stored_energy_kwh` (state of charge).
-- **Timeout-and-exclusion policy:** If a participant's active device readings do not all arrive before `INTERVAL_TIMEOUT_SECONDS`, that participant is excluded from the interval rather than treating missing readings as zero.
-- **Matching & pricing rules:** Sell orders are priced via weighted average of contributing supplying devices (with local consumption allocated proportionally), matched in ascending price / creation-time / order-ID order, and executed at the seller's asking price. Unmatched remainders are marked `EXPIRED` at interval end.
-- **Rounding policy:** Energy quantities are rounded to `0.0001` kWh and monetary amounts to `0.000001` EUR using `ROUND_HALF_UP` (`Decimal`).
-
-For module details, see [ARCHITECTURE.md](ARCHITECTURE.md). For test details, see [TESTS.md](TESTS.md).
+For architecture details, see [ARCHITECTURE.md](ARCHITECTURE.md). For test details, see [TESTS.md](TESTS.md).

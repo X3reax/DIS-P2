@@ -1,5 +1,99 @@
 services:
   # ============================================================================
+  # GLOBAL ENTRY LAYER + ANALYSIS LAYER
+  # ============================================================================
+  postgres-global:
+    image: postgres:16-alpine
+    container_name: lumigrid-pg-global
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: lumigrid
+      POSTGRES_PASSWORD: lumigrid_secret
+      POSTGRES_DB: lumigrid_global
+    ports:
+      - "5434:5432"
+    volumes:
+      - pg_data_global:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h localhost -U lumigrid -d lumigrid_global"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+    networks:
+      - net-global
+
+  init-global-db:
+    build: .
+    container_name: lumigrid-init-global
+    command: python scripts/seed_global_db.py
+    environment:
+      GLOBAL_DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-global:5432/lumigrid_global
+    depends_on:
+      postgres-global:
+        condition: service_healthy
+    networks:
+      - net-global
+
+  analysis-api:
+    build: .
+    container_name: lumigrid-analysis-api
+    restart: unless-stopped
+    command: uvicorn lumigrid.api.analysis_app:app --host 0.0.0.0 --port 8000
+    environment:
+      ANALYSIS_REGION_DB_URLS: SOUTH_WEST_FINLAND=postgresql+psycopg://lumigrid:lumigrid_secret@postgres-south-west:5432/lumigrid_market_south_west,NORTH_FINLAND=postgresql+psycopg://lumigrid:lumigrid_secret@postgres-north:5432/lumigrid_market_north,SOUTH_EAST_FINLAND=postgresql+psycopg://lumigrid:lumigrid_secret@postgres-south-east:5432/lumigrid_market_south_east
+      ANALYSIS_REGION_TS_URLS: SOUTH_WEST_FINLAND=postgresql+psycopg://lumigrid:lumigrid_secret@timescaledb-south-west:5432/lumigrid_readings_south_west,NORTH_FINLAND=postgresql+psycopg://lumigrid:lumigrid_secret@timescaledb-north:5432/lumigrid_readings_north,SOUTH_EAST_FINLAND=postgresql+psycopg://lumigrid:lumigrid_secret@timescaledb-south-east:5432/lumigrid_readings_south_east
+    ports:
+      - "8004:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    depends_on:
+      init-db-south-west:
+        condition: service_completed_successfully
+      init-db-north:
+        condition: service_completed_successfully
+      init-db-south-east:
+        condition: service_completed_successfully
+    networks:
+      - net-global
+      - net-south-west
+      - net-north
+      - net-south-east
+
+  global-api:
+    build: .
+    container_name: lumigrid-global-api
+    restart: unless-stopped
+    command: uvicorn lumigrid.api.global_app:app --host 0.0.0.0 --port 8000
+    environment:
+      GLOBAL_DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-global:5432/lumigrid_global
+      REGION_API_URLS: SOUTH_WEST_FINLAND=http://api-south-west:8000,NORTH_FINLAND=http://api-north:8000,SOUTH_EAST_FINLAND=http://api-south-east:8000
+      ANALYSIS_API_URL: http://analysis-api:8000
+      JWT_SECRET: ${JWT_SECRET:-lumigrid-mockup-dev-secret}
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/api/health || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    depends_on:
+      init-global-db:
+        condition: service_completed_successfully
+      api-south-west:
+        condition: service_healthy
+      api-north:
+        condition: service_healthy
+      api-south-east:
+        condition: service_healthy
+      analysis-api:
+        condition: service_healthy
+    networks:
+      - net-global
+
+  # ============================================================================
   # REGION 1: SOUTH_WEST_FINLAND
   # ============================================================================
   postgres-south-west:
@@ -15,7 +109,7 @@ services:
     volumes:
       - pg_data_south_west:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U lumigrid -d lumigrid_market_south_west"]
+      test: ["CMD-SHELL", "pg_isready -h localhost -U lumigrid -d lumigrid_market_south_west"]
       interval: 3s
       timeout: 3s
       retries: 10
@@ -35,7 +129,7 @@ services:
     volumes:
       - ts_data_south_west:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U lumigrid -d lumigrid_readings_south_west"]
+      test: ["CMD-SHELL", "pg_isready -h localhost -U lumigrid -d lumigrid_readings_south_west"]
       interval: 3s
       timeout: 3s
       retries: 10
@@ -73,7 +167,7 @@ services:
     build: .
     container_name: lumigrid-init-south-west
     command: >
-      sh -c "alembic upgrade head && python scripts/seed_database.py --region SOUTH_WEST_FINLAND"
+      sh -c "alembic upgrade head && python scripts/seed_database.py --region SOUTH_WEST_FINLAND --with-history"
     environment:
       REGION_ID: SOUTH_WEST_FINLAND
       DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-south-west:5432/lumigrid_market_south_west
@@ -144,7 +238,7 @@ services:
     build: .
     container_name: lumigrid-api-south-west
     restart: unless-stopped
-    command: uvicorn lumigrid.api.main:app --host 0.0.0.0 --port 8000
+    command: uvicorn lumigrid.api.regional_app:app --host 0.0.0.0 --port 8000
     environment:
       REGION_ID: SOUTH_WEST_FINLAND
       DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-south-west:5432/lumigrid_market_south_west
@@ -162,6 +256,7 @@ services:
         condition: service_completed_successfully
     networks:
       - net-south-west
+      - net-global
 
   # ============================================================================
   # REGION 2: NORTH_FINLAND
@@ -179,7 +274,7 @@ services:
     volumes:
       - pg_data_north:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U lumigrid -d lumigrid_market_north"]
+      test: ["CMD-SHELL", "pg_isready -h localhost -U lumigrid -d lumigrid_market_north"]
       interval: 3s
       timeout: 3s
       retries: 10
@@ -199,7 +294,7 @@ services:
     volumes:
       - ts_data_north:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U lumigrid -d lumigrid_readings_north"]
+      test: ["CMD-SHELL", "pg_isready -h localhost -U lumigrid -d lumigrid_readings_north"]
       interval: 3s
       timeout: 3s
       retries: 10
@@ -237,7 +332,7 @@ services:
     build: .
     container_name: lumigrid-init-north
     command: >
-      sh -c "alembic upgrade head && python scripts/seed_database.py --region NORTH_FINLAND"
+      sh -c "alembic upgrade head && python scripts/seed_database.py --region NORTH_FINLAND --with-history"
     environment:
       REGION_ID: NORTH_FINLAND
       DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-north:5432/lumigrid_market_north
@@ -308,7 +403,7 @@ services:
     build: .
     container_name: lumigrid-api-north
     restart: unless-stopped
-    command: uvicorn lumigrid.api.main:app --host 0.0.0.0 --port 8000
+    command: uvicorn lumigrid.api.regional_app:app --host 0.0.0.0 --port 8000
     environment:
       REGION_ID: NORTH_FINLAND
       DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-north:5432/lumigrid_market_north
@@ -326,6 +421,7 @@ services:
         condition: service_completed_successfully
     networks:
       - net-north
+      - net-global
 
   # ============================================================================
   # REGION 3: SOUTH_EAST_FINLAND
@@ -343,7 +439,7 @@ services:
     volumes:
       - pg_data_south_east:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U lumigrid -d lumigrid_market_south_east"]
+      test: ["CMD-SHELL", "pg_isready -h localhost -U lumigrid -d lumigrid_market_south_east"]
       interval: 3s
       timeout: 3s
       retries: 10
@@ -363,7 +459,7 @@ services:
     volumes:
       - ts_data_south_east:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U lumigrid -d lumigrid_readings_south_east"]
+      test: ["CMD-SHELL", "pg_isready -h localhost -U lumigrid -d lumigrid_readings_south_east"]
       interval: 3s
       timeout: 3s
       retries: 10
@@ -401,7 +497,7 @@ services:
     build: .
     container_name: lumigrid-init-south-east
     command: >
-      sh -c "alembic upgrade head && python scripts/seed_database.py --region SOUTH_EAST_FINLAND"
+      sh -c "alembic upgrade head && python scripts/seed_database.py --region SOUTH_EAST_FINLAND --with-history"
     environment:
       REGION_ID: SOUTH_EAST_FINLAND
       DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-south-east:5432/lumigrid_market_south_east
@@ -472,7 +568,7 @@ services:
     build: .
     container_name: lumigrid-api-south-east
     restart: unless-stopped
-    command: uvicorn lumigrid.api.main:app --host 0.0.0.0 --port 8000
+    command: uvicorn lumigrid.api.regional_app:app --host 0.0.0.0 --port 8000
     environment:
       REGION_ID: SOUTH_EAST_FINLAND
       DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-south-east:5432/lumigrid_market_south_east
@@ -490,8 +586,10 @@ services:
         condition: service_completed_successfully
     networks:
       - net-south-east
+      - net-global
 
 volumes:
+  pg_data_global:
   pg_data_south_west:
   ts_data_south_west:
   pg_data_north:
@@ -500,6 +598,8 @@ volumes:
   ts_data_south_east:
 
 networks:
+  net-global:
+    driver: bridge
   net-south-west:
     driver: bridge
   net-north:

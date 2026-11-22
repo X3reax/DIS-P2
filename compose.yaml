@@ -1,4 +1,36 @@
 services:
+  postgres-global:
+    image: postgres:16-alpine
+    container_name: lumigrid-postgres-global
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-lumigrid}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lumigrid_secret}
+      POSTGRES_DB: lumigrid_global
+    ports:
+      - "5434:5432"
+    volumes:
+      - postgres_global_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h localhost -U ${POSTGRES_USER:-lumigrid} -d lumigrid_global"]
+      interval: 3s
+      timeout: 3s
+      retries: 10
+    networks:
+      - lumigrid-net
+
+  init-global-db:
+    build: .
+    container_name: lumigrid-init-global-db
+    command: python scripts/seed_global_db.py
+    environment:
+      GLOBAL_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-lumigrid}:${POSTGRES_PASSWORD:-lumigrid_secret}@postgres-global:5432/lumigrid_global
+    depends_on:
+      postgres-global:
+        condition: service_healthy
+    networks:
+      - lumigrid-net
+
   postgres:
     image: postgres:16-alpine
     container_name: lumigrid-postgres
@@ -12,7 +44,7 @@ services:
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-lumigrid} -d ${POSTGRES_DB:-lumigrid_market}"]
+      test: ["CMD-SHELL", "pg_isready -h localhost -U ${POSTGRES_USER:-lumigrid} -d ${POSTGRES_DB:-lumigrid_market}"]
       interval: 3s
       timeout: 3s
       retries: 10
@@ -32,7 +64,7 @@ services:
     volumes:
       - timescaledb_data:/var/lib/postgresql/data
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${TIMESCALE_USER:-lumigrid} -d ${TIMESCALE_DB:-lumigrid_readings}"]
+      test: ["CMD-SHELL", "pg_isready -h localhost -U ${TIMESCALE_USER:-lumigrid} -d ${TIMESCALE_DB:-lumigrid_readings}"]
       interval: 3s
       timeout: 3s
       retries: 10
@@ -70,20 +102,10 @@ services:
     build: .
     container_name: lumigrid-init-db
     command: >
-      sh -c "alembic upgrade head && python scripts/seed_database.py"
+      sh -c "alembic upgrade head && python scripts/seed_database.py --with-history"
     environment:
       REGION_ID: ${REGION_ID:-SOUTH_WEST_FINLAND}
-      POSTGRES_USER: ${POSTGRES_USER:-lumigrid}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lumigrid_secret}
-      POSTGRES_HOST: postgres
-      POSTGRES_PORT: 5432
-      POSTGRES_DB: ${POSTGRES_DB:-lumigrid_market}
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-lumigrid}:${POSTGRES_PASSWORD:-lumigrid_secret}@postgres:5432/${POSTGRES_DB:-lumigrid_market}
-      TIMESCALE_USER: ${TIMESCALE_USER:-lumigrid}
-      TIMESCALE_PASSWORD: ${TIMESCALE_PASSWORD:-lumigrid_secret}
-      TIMESCALE_HOST: timescaledb
-      TIMESCALE_PORT: 5432
-      TIMESCALE_DB: ${TIMESCALE_DB:-lumigrid_readings}
       TIMESCALE_URL: postgresql+psycopg://${TIMESCALE_USER:-lumigrid}:${TIMESCALE_PASSWORD:-lumigrid_secret}@timescaledb:5432/${TIMESCALE_DB:-lumigrid_readings}
     depends_on:
       postgres:
@@ -100,7 +122,6 @@ services:
     command: python -m lumigrid.simulator.main
     environment:
       REGION_ID: ${REGION_ID:-SOUTH_WEST_FINLAND}
-      POSTGRES_HOST: postgres
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-lumigrid}:${POSTGRES_PASSWORD:-lumigrid_secret}@postgres:5432/${POSTGRES_DB:-lumigrid_market}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
       SIMULATION_MODE: ${SIMULATION_MODE:-DEMO}
@@ -120,9 +141,7 @@ services:
     command: python -m lumigrid.ingestion.consumer
     environment:
       REGION_ID: ${REGION_ID:-SOUTH_WEST_FINLAND}
-      POSTGRES_HOST: postgres
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-lumigrid}:${POSTGRES_PASSWORD:-lumigrid_secret}@postgres:5432/${POSTGRES_DB:-lumigrid_market}
-      TIMESCALE_HOST: timescaledb
       TIMESCALE_URL: postgresql+psycopg://${TIMESCALE_USER:-lumigrid}:${TIMESCALE_PASSWORD:-lumigrid_secret}@timescaledb:5432/${TIMESCALE_DB:-lumigrid_readings}
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
     depends_on:
@@ -140,9 +159,7 @@ services:
     command: python -m lumigrid.trading.main
     environment:
       REGION_ID: ${REGION_ID:-SOUTH_WEST_FINLAND}
-      POSTGRES_HOST: postgres
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-lumigrid}:${POSTGRES_PASSWORD:-lumigrid_secret}@postgres:5432/${POSTGRES_DB:-lumigrid_market}
-      TIMESCALE_HOST: timescaledb
       TIMESCALE_URL: postgresql+psycopg://${TIMESCALE_USER:-lumigrid}:${TIMESCALE_PASSWORD:-lumigrid_secret}@timescaledb:5432/${TIMESCALE_DB:-lumigrid_readings}
       INTERVAL_TIMEOUT_SECONDS: ${INTERVAL_TIMEOUT_SECONDS:-10}
       DEMO_INTERVAL_SECONDS: ${DEMO_INTERVAL_SECONDS:-5}
@@ -152,20 +169,18 @@ services:
     networks:
       - lumigrid-net
 
-  api:
+  regional-api:
     build: .
-    container_name: lumigrid-api
+    container_name: lumigrid-regional-api
     restart: unless-stopped
-    command: uvicorn lumigrid.api.main:app --host 0.0.0.0 --port 8000
+    command: uvicorn lumigrid.api.regional_app:app --host 0.0.0.0 --port 8000
     environment:
       REGION_ID: ${REGION_ID:-SOUTH_WEST_FINLAND}
-      POSTGRES_HOST: postgres
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-lumigrid}:${POSTGRES_PASSWORD:-lumigrid_secret}@postgres:5432/${POSTGRES_DB:-lumigrid_market}
-      TIMESCALE_HOST: timescaledb
       TIMESCALE_URL: postgresql+psycopg://${TIMESCALE_USER:-lumigrid}:${TIMESCALE_PASSWORD:-lumigrid_secret}@timescaledb:5432/${TIMESCALE_DB:-lumigrid_readings}
       API_PORT: 8000
     ports:
-      - "8000:8000"
+      - "8001:8000"
     healthcheck:
       test: ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
       interval: 5s
@@ -177,6 +192,55 @@ services:
     networks:
       - lumigrid-net
 
+  analysis-api:
+    build: .
+    container_name: lumigrid-analysis-api
+    restart: unless-stopped
+    command: uvicorn lumigrid.api.analysis_app:app --host 0.0.0.0 --port 8000
+    environment:
+      REGION_ID: ${REGION_ID:-SOUTH_WEST_FINLAND}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-lumigrid}:${POSTGRES_PASSWORD:-lumigrid_secret}@postgres:5432/${POSTGRES_DB:-lumigrid_market}
+      TIMESCALE_URL: postgresql+psycopg://${TIMESCALE_USER:-lumigrid}:${TIMESCALE_PASSWORD:-lumigrid_secret}@timescaledb:5432/${TIMESCALE_DB:-lumigrid_readings}
+    ports:
+      - "8004:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    depends_on:
+      init-db:
+        condition: service_completed_successfully
+    networks:
+      - lumigrid-net
+
+  global-api:
+    build: .
+    container_name: lumigrid-global-api
+    restart: unless-stopped
+    command: uvicorn lumigrid.api.global_app:app --host 0.0.0.0 --port 8000
+    environment:
+      GLOBAL_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-lumigrid}:${POSTGRES_PASSWORD:-lumigrid_secret}@postgres-global:5432/lumigrid_global
+      REGION_API_URLS: ${REGION_ID:-SOUTH_WEST_FINLAND}=http://regional-api:8000
+      ANALYSIS_API_URL: http://analysis-api:8000
+      JWT_SECRET: ${JWT_SECRET:-lumigrid-mockup-dev-secret}
+    ports:
+      - "8000:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/api/health || exit 1"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+    depends_on:
+      init-global-db:
+        condition: service_completed_successfully
+      regional-api:
+        condition: service_healthy
+      analysis-api:
+        condition: service_healthy
+    networks:
+      - lumigrid-net
+
   test:
     build: .
     container_name: lumigrid-test
@@ -184,20 +248,22 @@ services:
     command: pytest -q
     environment:
       REGION_ID: ${REGION_ID:-SOUTH_WEST_FINLAND}
-      POSTGRES_HOST: postgres
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-lumigrid}:${POSTGRES_PASSWORD:-lumigrid_secret}@postgres:5432/${POSTGRES_DB:-lumigrid_market}
-      TIMESCALE_HOST: timescaledb
       TIMESCALE_URL: postgresql+psycopg://${TIMESCALE_USER:-lumigrid}:${TIMESCALE_PASSWORD:-lumigrid_secret}@timescaledb:5432/${TIMESCALE_DB:-lumigrid_readings}
+      GLOBAL_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-lumigrid}:${POSTGRES_PASSWORD:-lumigrid_secret}@postgres-global:5432/lumigrid_global
       KAFKA_BOOTSTRAP_SERVERS: kafka:9092
     depends_on:
       kafka:
         condition: service_healthy
       init-db:
         condition: service_completed_successfully
+      init-global-db:
+        condition: service_completed_successfully
     networks:
       - lumigrid-net
 
 volumes:
+  postgres_global_data:
   postgres_data:
   timescaledb_data:
 
