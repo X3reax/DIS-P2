@@ -2,7 +2,7 @@
 
 from functools import lru_cache
 from decimal import Decimal, ROUND_HALF_UP
-from typing import Optional
+from typing import Dict, Optional
 from pydantic_settings import BaseSettings, SettingsConfigDict
 from pydantic import Field
 
@@ -18,6 +18,23 @@ def round_energy(val: Decimal) -> Decimal:
 
 def round_money(val: Decimal) -> Decimal:
     return val.quantize(MONEY_PLACES, rounding=ROUNDING_MODE)
+
+
+def parse_region_url_map(raw: str) -> Dict[str, str]:
+    """Parse comma-separated REGION=URL pairs into a dict."""
+    result: Dict[str, str] = {}
+    if not raw:
+        return result
+    for part in raw.split(","):
+        part = part.strip()
+        if not part or "=" not in part:
+            continue
+        k, v = part.split("=", 1)
+        k = k.strip()
+        v = v.strip().rstrip("/")
+        if k and v:
+            result[k] = v
+    return result
 
 
 class Settings(BaseSettings):
@@ -38,6 +55,9 @@ class Settings(BaseSettings):
     postgres_db: str = Field(default="lumigrid_market", alias="POSTGRES_DB")
     database_url: Optional[str] = Field(default=None, alias="DATABASE_URL")
 
+    # Global Entry Layer PostgreSQL (users, administrators, action catalog, audit log)
+    global_database_url: Optional[str] = Field(default=None, alias="GLOBAL_DATABASE_URL")
+
     # TimescaleDB (meter readings)
     timescale_user: str = Field(default="lumigrid", alias="TIMESCALE_USER")
     timescale_password: str = Field(default="lumigrid_secret", alias="TIMESCALE_PASSWORD")
@@ -53,6 +73,22 @@ class Settings(BaseSettings):
     simulation_mode: str = Field(default="DEMO", alias="SIMULATION_MODE")
     demo_interval_seconds: int = Field(default=5, alias="DEMO_INTERVAL_SECONDS")
     interval_timeout_seconds: int = Field(default=10, alias="INTERVAL_TIMEOUT_SECONDS")
+
+    # Auth & JWT
+    jwt_secret: str = Field(
+        default="lumigrid-mockup-dev-secret-change-in-prod",
+        alias="JWT_SECRET",
+    )
+    jwt_expire_minutes: int = Field(default=480, alias="JWT_EXPIRE_MINUTES")
+
+    # Global API routing & Analysis Layer
+    region_api_urls: str = Field(
+        default="SOUTH_WEST_FINLAND=http://localhost:8001",
+        alias="REGION_API_URLS",
+    )
+    analysis_api_url: Optional[str] = Field(default=None, alias="ANALYSIS_API_URL")
+    analysis_region_db_urls: str = Field(default="", alias="ANALYSIS_REGION_DB_URLS")
+    analysis_region_ts_urls: str = Field(default="", alias="ANALYSIS_REGION_TS_URLS")
 
     # API
     api_host: str = Field(default="0.0.0.0", alias="API_HOST")
@@ -73,10 +109,11 @@ class Settings(BaseSettings):
             return "localhost"
         return host
 
-    def _resolve_host_url(self, url: str, is_timescale: bool = False) -> str:
-        # If url points to postgres or timescaledb hostname but host cannot resolve it:
+    def _resolve_host_url(self, url: str) -> str:
         if "@postgres:" in url and not self._is_host_resolvable("postgres"):
             url = url.replace("@postgres:5432", "@localhost:5432").replace("@postgres:", "@localhost:")
+        if "@postgres-global:" in url and not self._is_host_resolvable("postgres-global"):
+            url = url.replace("@postgres-global:5432", "@localhost:5434").replace("@postgres-global:", "@localhost:5434")
         if "@timescaledb:" in url and not self._is_host_resolvable("timescaledb"):
             url = url.replace("@timescaledb:5432", "@localhost:5433").replace("@timescaledb:", "@localhost:5433")
         return url
@@ -84,7 +121,7 @@ class Settings(BaseSettings):
     @property
     def market_db_url(self) -> str:
         if self.database_url:
-            return self._resolve_host_url(self.database_url, is_timescale=False)
+            return self._resolve_host_url(self.database_url)
         host = self._resolve_host(self.postgres_host)
         port = self.postgres_port
         return (
@@ -93,15 +130,39 @@ class Settings(BaseSettings):
         )
 
     @property
+    def effective_global_db_url(self) -> str:
+        if self.global_database_url:
+            return self._resolve_host_url(self.global_database_url)
+        return self.market_db_url
+
+    @property
     def readings_db_url(self) -> str:
         if self.timescale_url:
-            return self._resolve_host_url(self.timescale_url, is_timescale=True)
+            return self._resolve_host_url(self.timescale_url)
         host = self._resolve_host(self.timescale_host)
         port = 5433 if host == "localhost" and self.timescale_port == 5432 else self.timescale_port
         return (
             f"postgresql+psycopg://{self.timescale_user}:{self.timescale_password}@"
             f"{host}:{port}/{self.timescale_db}"
         )
+
+    @property
+    def parsed_region_api_urls(self) -> Dict[str, str]:
+        return parse_region_url_map(self.region_api_urls)
+
+    @property
+    def parsed_analysis_region_db_urls(self) -> Dict[str, str]:
+        return {
+            k: self._resolve_host_url(v)
+            for k, v in parse_region_url_map(self.analysis_region_db_urls).items()
+        }
+
+    @property
+    def parsed_analysis_region_ts_urls(self) -> Dict[str, str]:
+        return {
+            k: self._resolve_host_url(v)
+            for k, v in parse_region_url_map(self.analysis_region_ts_urls).items()
+        }
 
     @property
     def effective_kafka_servers(self) -> str:

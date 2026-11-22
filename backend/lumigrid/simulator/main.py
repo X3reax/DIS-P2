@@ -133,15 +133,33 @@ def generate_reading_for_device(device: Device, interval_start: datetime) -> Rea
     elif "wind turbine h" in name_lower or "gen h" in name_lower:
         produced = Decimal("5.0000")
 
-    # Defaults based on type if unspecified
+    # Defaults based on type if unspecified (time-of-day aware & capped by device limits)
     else:
+        hour = interval_start.hour
         if device.device_type == DeviceType.METER:
-            consumed = Decimal("1.5000")
+            # Realistic household consumption curve (morning/evening peaks)
+            base_kw = Decimal("1.4") if 7 <= hour <= 22 else Decimal("0.7")
+            consumed = (base_kw * Decimal("0.25")).quantize(Decimal("0.0001"))
         elif device.device_type == DeviceType.GENERATOR:
-            produced = Decimal("2.5000")
+            # Solar-like daytime curve or steady wind
+            if 6 <= hour <= 20:
+                factor = Decimal("0.70") if 10 <= hour <= 15 else Decimal("0.35")
+            else:
+                factor = Decimal("0.15")
+            max_kwh = (
+                (device.production_max_kw * Decimal("0.25"))
+                if device.production_max_kw is not None and device.production_max_kw > 0
+                else Decimal("2.5000")
+            )
+            produced = min(max_kwh, (max_kwh * factor).quantize(Decimal("0.0001")))
         elif device.device_type == DeviceType.BATTERY:
-            discharged = Decimal("1.0000")
-            stored = Decimal("5.0000")
+            cap = (
+                device.capacity_max_kwh
+                if device.capacity_max_kwh is not None and device.capacity_max_kwh > 0
+                else Decimal("10.0000")
+            )
+            discharged = min(Decimal("1.0000"), (cap * Decimal("0.15")).quantize(Decimal("0.0001")))
+            stored = (cap * Decimal("0.75")).quantize(Decimal("0.0001"))
 
     return ReadingEvent(
         event_id=uuid.uuid4(),

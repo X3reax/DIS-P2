@@ -7,8 +7,10 @@ from sqlalchemy import pool
 
 from alembic import context
 
-# Add parent directory to path
-sys.path.insert(0, os.path.abspath(os.path.join(os.path.dirname(__file__), "..")))
+# Add parent directory and backend directory to path
+ROOT_DIR = os.path.abspath(os.path.join(os.path.dirname(__file__), ".."))
+sys.path.insert(0, os.path.join(ROOT_DIR, "backend"))
+sys.path.insert(0, ROOT_DIR)
 
 from lumigrid.config import get_settings
 from lumigrid.models import Base

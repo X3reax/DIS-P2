@@ -1,1 +1,0 @@
-"""LumiGrid FastAPI inspection service."""
