@@ -213,7 +213,7 @@ export async function renderDevicesView(container) {
                 await loadDevices();
               } catch (err) {
                 if (err.status === 409) {
-                  showToast("Device was modified elsewhere. Reloading latest data...", "warn");
+                  showToast("This device was changed in the meantime, reload and try again", "warn");
                   close();
                   await loadDevices();
                 } else {

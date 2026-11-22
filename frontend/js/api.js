@@ -46,11 +46,16 @@ async function request(path, options = {}) {
     headers["Content-Type"] = "application/json";
   }
 
-  const resp = await fetch(path, {
-    ...options,
-    headers,
-    body: options.body && typeof options.body !== "string" ? JSON.stringify(options.body) : options.body,
-  });
+  let resp;
+  try {
+    resp = await fetch(path, {
+      ...options,
+      headers,
+      body: options.body && typeof options.body !== "string" ? JSON.stringify(options.body) : options.body,
+    });
+  } catch (err) {
+    throw new ApiError(0, "Global API not reachable. Check that the service is running and try again.");
+  }
 
   if (resp.status === 401 && !path.includes("/auth/login")) {
     clearSession();
@@ -68,7 +73,16 @@ async function request(path, options = {}) {
   }
 
   if (!resp.ok) {
-    throw new ApiError(resp.status, (data && data.detail) || resp.statusText);
+    const detail = (data && data.detail) || resp.statusText;
+    if (Array.isArray(detail)) {
+      const messages = detail.map((item) => {
+        if (typeof item === "string") return item;
+        const location = Array.isArray(item.loc) ? item.loc.slice(1).join(".") : "";
+        return location ? `${location}: ${item.msg || "Invalid value"}` : (item.msg || "Invalid value");
+      });
+      throw new ApiError(resp.status, messages.join("; "));
+    }
+    throw new ApiError(resp.status, detail);
   }
   return data;
 }

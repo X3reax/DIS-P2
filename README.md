@@ -50,4 +50,7 @@
   - `operator@lumigrid.fi` / `operator123` (Level 2 — toggle participant buy/sell flags)
   - `analyst@lumigrid.fi` / `analyst123` (Level 1 — read-only supervision & analysis)
 
-For architecture details, see [ARCHITECTURE.md](ARCHITECTURE.md). For test details, see [TESTS.md](TESTS.md).
+Project documentation is in [`docs/`](docs/):
+[architecture and implementation gaps](docs/ARCHITECTURE.md),
+[test guide](docs/TESTS.md), and the
+[Group E++ design document](docs/Group_E++_Design_Document_LumiGrid.pdf).
