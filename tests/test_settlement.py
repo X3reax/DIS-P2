@@ -18,6 +18,7 @@ from lumigrid.models import (
     OrderStatus,
     Trade,
     WalletLedger,
+    WalletMonthlyReset,
 )
 from lumigrid.trading.matching_engine import MatchProposal
 from lumigrid.trading.settlement import settle_proposals, expire_unmatched_interval_orders
@@ -26,6 +27,7 @@ from lumigrid.trading.settlement import settle_proposals, expire_unmatched_inter
 @pytest.fixture
 def clean_db():
     with get_db_session() as session:
+        session.query(WalletMonthlyReset).delete()
         session.query(WalletLedger).delete()
         session.query(Trade).delete()
         session.query(Order).delete()
@@ -36,6 +38,7 @@ def clean_db():
         session.commit()
     yield
     with get_db_session() as session:
+        session.query(WalletMonthlyReset).delete()
         session.query(WalletLedger).delete()
         session.query(Trade).delete()
         session.query(Order).delete()
@@ -156,8 +159,8 @@ def test_atomic_trade_settlement_and_invariants(clean_db):
         assert debit.amount_eur + credit.amount_eur == Decimal("0.000000")
 
 
-def test_insufficient_funds_settlement_rejected(clean_db):
-    """If buyer has zero funds, trade is skipped and order remaining amounts do not change."""
+def test_postpaid_zero_balance_buyer_goes_negative(clean_db):
+    """In post-paid monthly billing, a buyer starting at €0.00 can buy and accrue a negative balance."""
     interval_start = datetime(2026, 11, 21, 14, 0, tzinfo=timezone.utc)
     region = "SOUTH_WEST_FINLAND"
 
@@ -167,7 +170,7 @@ def test_insufficient_funds_settlement_rejected(clean_db):
     sell_order_id = uuid.uuid4()
 
     with get_db_session() as session:
-        session.add(MarketParticipant(id=buyer_id, name="Broke Buyer", region_id=region))
+        session.add(MarketParticipant(id=buyer_id, name="Postpaid Buyer", region_id=region))
         session.add(Wallet(participant_id=buyer_id, balance_eur=Decimal("0.000000")))
 
         session.add(MarketParticipant(id=seller_id, name="Seller", region_id=region))
@@ -214,12 +217,19 @@ def test_insufficient_funds_settlement_rejected(clean_db):
 
     with get_db_session() as session:
         trades = settle_proposals(session, [proposal])
-        assert len(trades) == 0
+        assert len(trades) == 1
 
     with get_db_session() as session:
+        b_wallet = session.get(Wallet, buyer_id)
+        s_wallet = session.get(Wallet, seller_id)
+        assert b_wallet.balance_eur == Decimal("-1.000000")
+        assert b_wallet.paid_net_eur == Decimal("1.000000")
+        assert s_wallet.balance_eur == Decimal("1.000000")
+        assert b_wallet.balance_eur + s_wallet.balance_eur == Decimal("0.000000")
+
         b_ord = session.get(Order, buy_order_id)
-        assert b_ord.remaining_kwh == Decimal("5.0000")
-        assert b_ord.status == OrderStatus.OPEN
+        assert b_ord.remaining_kwh == Decimal("0.0000")
+        assert b_ord.status == OrderStatus.FILLED
 
 
 def test_expire_unmatched_orders(clean_db):

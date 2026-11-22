@@ -39,15 +39,15 @@ def clean_db():
         session.commit()
 
 
-def test_concurrent_double_spend_prevention(clean_db):
-    """Two concurrent workers attempt to spend the same €1.00 balance.
+def test_concurrent_wallet_updates_exact_balance(clean_db):
+    """Two concurrent workers settle against the same buyer wallet without losing updates.
 
-    Buyer balance is €1.00.
+    Buyer starts at €1.00.
     Proposal 1: 5 kWh @ 0.20 EUR = 1.00 EUR
     Proposal 2: 5 kWh @ 0.20 EUR = 1.00 EUR
 
-    PostgreSQL row-level locking (SELECT ... FOR UPDATE) ensures only one can spend,
-    and total money spent cannot exceed €1.00. Balance must never be negative.
+    PostgreSQL row-level locking (SELECT ... FOR UPDATE) ensures both updates serialize
+    cleanly so final balance is exactly -€1.00 and paid_net_eur is €2.00.
     """
     interval_start = datetime(2026, 11, 21, 15, 0, tzinfo=timezone.utc)
     region = "SOUTH_WEST_FINLAND"
@@ -142,17 +142,16 @@ def test_concurrent_double_spend_prevention(clean_db):
         r2 = f2.result()
 
     total_trades = len(r1) + len(r2)
-    # Exactly one trade should have succeeded
-    assert total_trades == 1
+    assert total_trades == 2
 
     with get_db_session() as session:
         b_wallet = session.get(Wallet, buyer_id)
-        assert b_wallet.balance_eur == Decimal("0.000000")
-        assert b_wallet.paid_net_eur == Decimal("1.000000")
+        assert b_wallet.balance_eur == Decimal("-1.000000")
+        assert b_wallet.paid_net_eur == Decimal("2.000000")
 
         trades = session.query(Trade).all()
-        assert len(trades) == 1
-        assert trades[0].amount_eur == Decimal("1.000000")
+        assert len(trades) == 2
+        assert sum(t.amount_eur for t in trades) == Decimal("2.000000")
 
 
 def test_concurrent_order_overfill_prevention(clean_db):

@@ -146,13 +146,13 @@ def test_mandatory_reference_scenario_abc(clean_environment):
         assert w_b.sold_net_eur == Decimal("0.400000")
         assert w_b.paid_net_eur == Decimal("0.000000")
 
-        assert w_c.balance_eur == Decimal("3.880000")
+        assert w_c.balance_eur == Decimal("-1.120000")
         assert w_c.paid_net_eur == Decimal("1.120000")
         assert w_c.sold_net_eur == Decimal("0.000000")
 
-        # Conservation of funds: initial total = 5.00, final total = 0.72 + 0.40 + 3.88 = 5.00
+        # Conservation of funds: initial total = 0.00, final total = 0.72 + 0.40 - 1.12 = 0.00
         total_funds = w_a.balance_eur + w_b.balance_eur + w_c.balance_eur
-        assert total_funds == Decimal("5.000000")
+        assert total_funds == Decimal("0.000000")
 
         # Trades
         trades = session.query(Trade).filter_by(region_id=region).order_by(Trade.executed_at.asc()).all()
@@ -236,8 +236,8 @@ def test_cross_region_isolation_in_pipeline(clean_environment):
         assert session.query(Trade).count() == 0
         c_wallet = session.get(Wallet, PARTICIPANT_C_ID)
         h_wallet = session.get(Wallet, PARTICIPANT_H_ID)
-        assert c_wallet.balance_eur == Decimal("5.000000")
-        assert h_wallet.balance_eur == Decimal("20.000000")
+        assert c_wallet.balance_eur == Decimal("0.000000")
+        assert h_wallet.balance_eur == Decimal("0.000000")
 
 
 def test_db_failure_rollback_no_partial_settlement(clean_environment):
@@ -300,7 +300,7 @@ def test_db_failure_rollback_no_partial_settlement(clean_environment):
     with get_db_session() as session:
         assert session.query(Trade).count() == 0
         assert session.query(WalletLedger).count() == 0
-        assert session.get(Wallet, PARTICIPANT_C_ID).balance_eur == Decimal("5.000000")
+        assert session.get(Wallet, PARTICIPANT_C_ID).balance_eur == Decimal("0.000000")
         assert session.get(Wallet, PARTICIPANT_B_ID).balance_eur == Decimal("0.000000")
         assert session.get(Order, buy_order_id).remaining_kwh == Decimal("2.0000")
         assert session.get(Order, sell_order_id).remaining_kwh == Decimal("2.0000")
@@ -351,7 +351,7 @@ def test_engine_restart_mid_processing_recovery(clean_environment):
         assert session.query(Trade).count() == 2
         assert session.get(Wallet, PARTICIPANT_A_ID).balance_eur == Decimal("0.720000")
         assert session.get(Wallet, PARTICIPANT_B_ID).balance_eur == Decimal("0.400000")
-        assert session.get(Wallet, PARTICIPANT_C_ID).balance_eur == Decimal("3.880000")
+        assert session.get(Wallet, PARTICIPANT_C_ID).balance_eur == Decimal("-1.120000")
         run = session.query(IntervalRun).filter(
             IntervalRun.region_id == region,
             IntervalRun.interval_start == interval,
