@@ -13,10 +13,7 @@ export async function renderSummaryView(container) {
   async function load() {
     container.innerHTML = `<div class="card text-muted">Loading historical summary from Analysis Layer...</div>`;
     try {
-      const [s, trades] = await Promise.all([
-        api.getSummary(period),
-        api.getParticipantTrades(25),
-      ]);
+      const s = await api.getSummary(period);
       const act = s.my_activity;
       const reg = s.regional_market;
       const netSign = Number(act.net_earnings_eur) >= 0 ? "+" : "-";
@@ -115,36 +112,6 @@ export async function renderSummaryView(container) {
           </div>
         </div>
 
-        <div class="card" style="margin-top:1.15rem;">
-          <div class="card-header">
-            <div class="card-title">My Recent Trades (Anonymized)</div>
-            <span class="card-subtitle">Counterpart identities are hidden for privacy</span>
-          </div>
-          <div class="table-wrap">
-            <table>
-              <thead>
-                <tr>
-                  <th>Executed At</th>
-                  <th>Side</th>
-                  <th>Volume</th>
-                  <th>Price</th>
-                  <th>Total</th>
-                </tr>
-              </thead>
-              <tbody>
-                ${trades.length === 0 ? `<tr><td colspan="5" class="text-muted">No trades executed yet.</td></tr>` : trades.map((t) => `
-                  <tr>
-                    <td>${new Date(t.executed_at).toLocaleString()}</td>
-                    <td><span class="status-pill ${t.side === "SELL" ? "pill-green" : "pill-blue"}">${t.side}</span></td>
-                    <td>${Number(t.kwh).toFixed(4)} kWh</td>
-                    <td>€${Number(t.price_eur_kwh).toFixed(4)}/kWh</td>
-                    <td><strong>€${Number(t.amount_eur).toFixed(4)}</strong></td>
-                  </tr>
-                `).join("")}
-              </tbody>
-            </table>
-          </div>
-        </div>
       `;
 
       container.querySelector("#summary-period").addEventListener("change", (e) => {
