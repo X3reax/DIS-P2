@@ -1,0 +1,26 @@
+{
+  "seed": 42,
+
+  "regional": {
+    "regions": [
+      "SOUTH_EAST_FINLAND",
+      "SOUTH_WEST_FINLAND",
+      "NORTH_FINLAND"
+    ],
+    "participants_per_region": 10,
+    
+    "resources_per_installation": {
+      "min": 0,
+      "max": 4
+    }
+  },
+
+  "global": {
+    "administrators": 3
+  },
+
+  "readings": {
+    "history_hours": 24,
+    "interval_minutes": 15
+  }
+}
