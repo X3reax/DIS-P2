@@ -26,14 +26,28 @@ services:
   init-global-db:
     build: .
     container_name: lumigrid-init-global
-    command: python scripts/seed_global_db.py
+    command: >
+      sh -c "
+        alembic -c backend/alembic-global.ini upgrade head &&
+        python -m scripts.seed.global_seed --reset
+      "
     environment:
       GLOBAL_DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-global:5432/lumigrid_global
+      REGIONAL_DATABASE_URLS: SOUTH_WEST_FINLAND=postgresql+psycopg://lumigrid:lumigrid_secret@postgres-south-west:5432/lumigrid_market_south_west,NORTH_FINLAND=postgresql+psycopg://lumigrid:lumigrid_secret@postgres-north:5432/lumigrid_market_north,SOUTH_EAST_FINLAND=postgresql+psycopg://lumigrid:lumigrid_secret@postgres-south-east:5432/lumigrid_market_south_east
     depends_on:
       postgres-global:
         condition: service_healthy
+      init-db-south-west:
+        condition: service_completed_successfully
+      init-db-north:
+        condition: service_completed_successfully
+      init-db-south-east:
+        condition: service_completed_successfully
     networks:
       - net-global
+      - net-south-west
+      - net-north
+      - net-south-east
 
   analysis-api:
     build: .
@@ -176,7 +190,12 @@ services:
     build: .
     container_name: lumigrid-init-south-west
     command: >
-      sh -c "alembic upgrade head && python scripts/seed_database.py --region SOUTH_WEST_FINLAND --with-history"
+      sh -c "
+        alembic -c backend/alembic-regional.ini upgrade head &&
+        alembic -c backend/alembic-readings.ini upgrade head &&
+        python -m scripts.seed.regional --region SOUTH_WEST_FINLAND --reset &&
+        python -m scripts.seed.readings --reset
+      "
     environment:
       REGION_ID: SOUTH_WEST_FINLAND
       DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-south-west:5432/lumigrid_market_south_west
@@ -348,7 +367,12 @@ services:
     build: .
     container_name: lumigrid-init-north
     command: >
-      sh -c "alembic upgrade head && python scripts/seed_database.py --region NORTH_FINLAND --with-history"
+      sh -c "
+        alembic -c backend/alembic-regional.ini upgrade head &&
+        alembic -c backend/alembic-readings.ini upgrade head &&
+        python -m scripts.seed.regional --region NORTH_FINLAND --reset &&
+        python -m scripts.seed.readings --reset
+      "
     environment:
       REGION_ID: NORTH_FINLAND
       DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-north:5432/lumigrid_market_north
@@ -520,7 +544,12 @@ services:
     build: .
     container_name: lumigrid-init-south-east
     command: >
-      sh -c "alembic upgrade head && python scripts/seed_database.py --region SOUTH_EAST_FINLAND --with-history"
+      sh -c "
+        alembic -c backend/alembic-regional.ini upgrade head &&
+        alembic -c backend/alembic-readings.ini upgrade head &&
+        python -m scripts.seed.regional --region SOUTH_EAST_FINLAND --reset &&
+        python -m scripts.seed.readings --reset
+      "
     environment:
       REGION_ID: SOUTH_EAST_FINLAND
       DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-south-east:5432/lumigrid_market_south_east
