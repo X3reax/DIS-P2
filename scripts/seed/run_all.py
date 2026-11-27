@@ -18,13 +18,10 @@ def run_all(config_path=None, reset: bool = False) -> dict:
 
     config = load_config(config_path)
 
-    if config["global"]["administrators"] != 3:
-        raise ValueError("The Global seed requires exactly 3 administrators.")
-
     regions = config["regional"]["regions"]
     if "SOUTH_WEST_FINLAND" not in regions:
         raise ValueError(
-            "The Global seed requires SOUTH_WEST_FINLAND "
+            "The Global seed requires SOUTH_WEST_FINLAND"
             "to create its initial audit events."
         )
 

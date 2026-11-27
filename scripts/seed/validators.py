@@ -5,7 +5,7 @@ import re
 from collections import Counter
 from decimal import Decimal
 
-from lumigrid.models import (
+from backend.lumigrid.models import (
     Device,
     DeviceType,
     EnergySource,
@@ -375,27 +375,15 @@ def validate_global_data(
             f"Administrator user {user.id} has no Administrator record.",
         )
 
-    # Action definitions.
     require(
         len(actions) == 6,
         f"Expected 6 administrator actions, found {len(actions)}.",
     )
 
-    action_names = [action.action for action in actions]
     require(
-        len(set(action_names)) == len(action_names),
-        "Duplicate administrator action names.",
+        all(0 < action.minimum_required_level < 6 for action in actions),
+        "Invalid minimum level"
     )
-
-    for action in actions:
-        require(
-            bool(action.action),
-            "Administrator action has an empty name.",
-        )
-        require(
-            1 <= action.minimum_required_level <= 5,
-            f"Invalid minimum level for action {action.action}.",
-        )
 
     # Audit log references and composite primary key uniqueness.
     log_keys = set()

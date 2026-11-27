@@ -6,8 +6,8 @@ from typing import Generator
 from sqlalchemy import create_engine, text, Engine
 from sqlalchemy.orm import sessionmaker, Session
 
-from lumigrid.config import get_settings
-from lumigrid.models import Base, GlobalBase, ReadingsBase
+from backend.lumigrid.config import get_settings
+from backend.lumigrid.models import Base, GlobalBase, ReadingsBase
 
 logger = logging.getLogger(__name__)
 
@@ -36,6 +36,13 @@ ReadingsSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=read
 
 global_engine = build_engine(settings.effective_global_db_url)
 GlobalSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=global_engine)
+
+market_replica_engine = None
+MarketReplicaSessionLocal = None
+
+if settings.market_replica_db_url:
+    market_replica_engine = build_engine(settings.market_replica_db_url, readonly=True)
+    MarketReplicaSessionLocal = sessionmaker(autocommit=False, autoflush=False, bind=market_replica_engine)
 
 
 @contextmanager
@@ -87,39 +94,18 @@ def get_global_db() -> Generator[Session, None, None]:
 
 
 def init_market_db() -> None:
-    """Create all market tables directly (or via Alembic)."""
-    Base.metadata.create_all(bind=market_engine)
-    logger.info("Market database tables initialized successfully.")
+    """Verify that the market database is reachable."""
+    with market_engine.connect():
+        logger.info("Market database connection verified.")
 
 
 def init_global_db() -> None:
-    """Create all global entry layer tables."""
-    GlobalBase.metadata.create_all(bind=global_engine)
-    logger.info("Global database tables initialized successfully.")
+    """Verify that the global database is reachable."""
+    with global_engine.connect():
+        logger.info("Global database connection verified.")
 
 
 def init_readings_db() -> None:
-    """Create readings table and configure TimescaleDB hypertable."""
-    is_sqlite = settings.readings_db_url.startswith("sqlite")
-    if not is_sqlite:
-        with readings_engine.begin() as conn:
-            try:
-                conn.execute(text("CREATE EXTENSION IF NOT EXISTS timescaledb CASCADE;"))
-                logger.info("TimescaleDB extension enabled.")
-            except Exception as e:
-                logger.warning("Could not create timescaledb extension: %s", e)
-
-    ReadingsBase.metadata.create_all(bind=readings_engine)
-
-    if not is_sqlite:
-        with readings_engine.begin() as conn:
-            try:
-                conn.execute(
-                    text(
-                        "SELECT create_hypertable('readings', 'interval_start', "
-                        "if_not_exists => TRUE, migrate_data => TRUE);"
-                    )
-                )
-                logger.info("TimescaleDB hypertable created for readings.")
-            except Exception as e:
-                logger.warning("Hypertable creation check: %s", e)
+    """Verify that the readings database is reachable."""
+    with readings_engine.connect():
+        logger.info("Readings database connection verified.")

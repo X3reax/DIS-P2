@@ -1,6 +1,6 @@
 """Re-export all ORM models so `from lumigrid.models import ...` works seamlessly."""
 
-from lumigrid.models.global_models import (
+from backend.lumigrid.models.global_models import (
     ActionPerformed,
     Administrator,
     AdministratorAction,
@@ -9,7 +9,7 @@ from lumigrid.models.global_models import (
     User,
     UserRole,
 )
-from lumigrid.models.market_models import (
+from backend.lumigrid.models.market_models import (
     Base,
     Device,
     DeviceType,
@@ -29,7 +29,7 @@ from lumigrid.models.market_models import (
     current_month_start_utc,
     utc_now,
 )
-from lumigrid.models.readings_models import Reading, ReadingsBase
+from backend.lumigrid.models.readings_models import Reading, ReadingsBase
 
 __all__ = [
     "utc_now",

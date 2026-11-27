@@ -3,6 +3,7 @@
 
 from decimal import Decimal
 from random import Random
+import unicodedata
 
 
 # https://nimipalvelu.dvv.fi/en/most-popular-forenames
@@ -38,15 +39,40 @@ def random_item(rng: Random, items: list):
     return rng.choice(items)
 
 
+def specific_name(pos: int) -> str:
+    return f"{FIRST_NAMES[pos]} {LAST_NAMES[pos]}"
+
+
 def random_name(rng: Random) -> str:
     return f"{random_item(rng, FIRST_NAMES)} {random_item(rng, LAST_NAMES)}"
+
+
+def admin_email(number: int = 0) -> str:
+    suffix = str(number) if number > 0 else ""
+
+    return f"admin{suffix}@lumigrid.fi"
+
+
+def sanitize_email(email: str) -> str:
+    replacements = {
+        "ä": "a",
+        "ö": "o",
+        "å": "a",
+    }
+
+    email = email.strip().lower()
+
+    for char, replacement in replacements.items():
+        email = email.replace(char, replacement)
+
+    return email
 
 
 def random_email(name: str, number: int = 0) -> str:
     first, last = name.lower().split(" ", 1)
     suffix = str(number) if number > 0 else ""
 
-    return f"{first}.{last}{suffix}@example.com"
+    return sanitize_email(f"{first}.{last}{suffix}@lumigrid.fi")
 
 
 def random_decimal(rng: Random, minimum: float, maximum: float, places: int = 2) -> Decimal:

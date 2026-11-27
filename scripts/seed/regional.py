@@ -7,8 +7,8 @@ from decimal import Decimal
 
 from sqlalchemy import delete, select
 
-from lumigrid.database import SessionLocal
-from lumigrid.models import (
+from backend.lumigrid.database import SessionLocal
+from backend.lumigrid.models import (
     MarketParticipant,
     Installation,
     Device,
@@ -26,6 +26,7 @@ from lumigrid.models import (
 from scripts.seed.validators import validate_regional_data
 from scripts.seed.common import load_config, make_rng, make_id
 from scripts.seed.generators import (
+    specific_name,
     random_name,
     random_email,
     random_integer,
@@ -73,10 +74,14 @@ def seed_participants(session, config: dict, rng) -> list:
 
     participants = []
     wallets = []
-    user_number = 1
+    all_regions = config.get("all_regions", regions)
 
-    for region in regions:
-        for _ in range(participants_per_region):
+    for region_index, region in enumerate(regions):
+        region_offset = all_regions.index(region) * participants_per_region
+
+        for participant_index in range(participants_per_region):
+            user_number = region_offset + participant_index + 1
+
             # ID format = USER-00000001, USER-00000002, ...
             participant_id = make_id("USER", user_number)
 
@@ -86,10 +91,19 @@ def seed_participants(session, config: dict, rng) -> list:
                     "The seed may already have been executed."
                 )
 
-            name = random_name(rng)
+            if participant_index == 0:
+                # To obtain a reproducible user for UI testing
+                name = specific_name(region_index)
+            else:
+                name = random_name(rng)
 
             email_number = 0
             email = random_email(name, email_number)
+
+            if "all_regions" in config:
+                region_suffix = region.lower()
+                local_part, domain = email.split("@", 1)
+                email = f"{local_part}.{region_suffix}@{domain}"
 
             # Check for a similar email in the database, to avoid duplicating them
             while email.casefold() in existing_emails:
@@ -253,12 +267,35 @@ def reset_regional_database(session) -> None:
     session.flush()
 
 
-def run_seed(config_path=None, dry_run: bool = False, reset: bool = False):
+def run_seed(config_path=None, dry_run: bool = False, reset: bool = False, region: str | None = None,):
     """Execute the Regional seed in a single transaction."""
 
     config = load_config(config_path)
-    rng = make_rng(config["seed"])
-    regional_config = config["regional"]
+    regional_config = dict(config["regional"])
+    all_regions = [
+        RegionId(value).value
+        for value in regional_config["regions"]
+    ]
+
+    if region is not None:
+        selected_region = RegionId(region).value
+
+        if selected_region not in regional_config["regions"]:
+            raise ValueError(f"Unknown region: {selected_region}")
+
+        regional_config = {
+            **regional_config,
+            "regions": [region],
+        }
+
+        regional_config["all_regions"] = all_regions
+        regional_config["regions"] = [selected_region]
+
+        rng = make_rng(
+            config["seed"] + all_regions.index(selected_region)
+        )
+    else:
+        rng = make_rng(config["seed"])
 
     with SessionLocal() as session:
         try:
@@ -266,8 +303,8 @@ def run_seed(config_path=None, dry_run: bool = False, reset: bool = False):
                 logger.warning("Resetting Regional database.")
                 reset_regional_database(session)
 
-            participants, wallets = seed_participants(session, config["regional"], rng)
-            installations, devices = seed_installations(session, participants, config["regional"], rng)
+            participants, wallets = seed_participants(session, regional_config, rng)
+            installations, devices = seed_installations(session, participants, regional_config, rng)
 
             validate_regional_data(
                 participants=participants,
@@ -312,7 +349,6 @@ def main():
         "--config",
         help="Path to a custom seed configuration JSON file."
     )
-
     parser.add_argument(
         "--dry-run", action="store_true",
         help="Execute the seed without committing database changes."
@@ -321,9 +357,13 @@ def main():
         "--reset", action="store_true",
         help="Delete existing Regional data before seeding.",
     )
+    parser.add_argument(
+        "--region", choices=[region.value for region in RegionId],
+        help="Seed only the specified region.",
+    )
 
     args = parser.parse_args()
-    run_seed(config_path=args.config, dry_run=args.dry_run, reset=args.reset)
+    run_seed(config_path=args.config, dry_run=args.dry_run, reset=args.reset, region=args.region)
 
 
 if __name__ == "__main__":

@@ -10,12 +10,12 @@ from random import Random
 
 from sqlalchemy import delete, select
 
-from lumigrid.database import (
+from backend.lumigrid.database import (
     SessionLocal,
     ReadingsSessionLocal,
     init_readings_db,
 )
-from lumigrid.models import Device, DeviceType, EnergySource, Reading
+from backend.lumigrid.models import Device, DeviceType, EnergySource, Reading
 
 from scripts.seed.common import load_config
 from scripts.seed.validators import validate_readings_data

@@ -5,11 +5,46 @@ from types import SimpleNamespace as NS
 from unittest.mock import MagicMock
 import pytest
 
-from lumigrid.models import UserRole
-from lumigrid.auth import verify_password
+from backend.lumigrid.models import UserRole, AdministratorAction
+from backend.lumigrid.auth import verify_password
 from scripts.seed import global_seed
+from scripts.seed.common import load_config, make_id
 from scripts.seed.validators import validate_global_data
 
+config = load_config(None)
+
+ACTION_CATALOG = [
+    (
+        "TOGGLE_SELL_ENABLED",
+        "Suspend or restore a participant's selling permission during grid emergencies or REMIT review",
+        2,
+    ),
+    (
+        "TOGGLE_BUY_ENABLED",
+        "Suspend or restore a participant's buying permission",
+        2,
+    ),
+    (
+        "DELETE_USER",
+        "Remove or GDPR-anonymize a user account",
+        3,
+    ),
+    (
+        "CREATE_ADMIN",
+        "Register a new Administrator account",
+        4,
+    ),
+    (
+        "UPDATE_ADMIN_LEVEL",
+        "Promote or demote an Administrator's privilege level",
+        5,
+    ),
+    (
+        "MANAGE_ADMIN_ACTION",
+        "Create or modify Administrator action definitions and required privilege levels",
+        5,
+    ),
+]
 
 def make_valid_data():
     participant = NS(
@@ -39,14 +74,16 @@ def make_valid_data():
 
     administrator = NS(id="admin-1", admin_level=5)
 
-    actions = [
-        NS(
-            id=f"action-{number}",
-            action=f"ACTION_{number}",
-            minimum_required_level=1,
-        )
-        for number in range(6)
-    ]
+    actions = []
+    for number, (action, reason, minimum_level) in enumerate(ACTION_CATALOG, start=1):
+            actions.append(
+                AdministratorAction(
+                    id=f"action-{number - 1}",
+                    action=action,
+                    reason=reason,
+                    minimum_required_level=minimum_level,
+                )
+            )
 
     log = NS(
         admin_id="admin-1",
@@ -223,7 +260,7 @@ def prepare_run_seed(monkeypatch, global_session):
     monkeypatch.setattr(
         global_seed,
         "load_config",
-        lambda _: {"global": {"administrators": 3}},
+        lambda _: {"global": {"administrators": len(global_seed.ADMIN_SPECS)}},
     )
 
     return regional_session
@@ -251,22 +288,25 @@ def test_global_seed_with_reset_dry_run_rolls_back(monkeypatch):
     monkeypatch.setattr(
         global_seed,
         "create_participant_users",
-        lambda participants: [],
+        lambda participants, config: [],
     )
+
     monkeypatch.setattr(
         global_seed,
         "create_administrators",
-        lambda: ([], []),
+        lambda config: ([], []),
     )
+
     monkeypatch.setattr(
         global_seed,
         "create_administrator_actions",
         lambda: [],
     )
+
     monkeypatch.setattr(
         global_seed,
         "create_initial_audit_logs",
-        lambda administrators, actions, participants: [],
+        lambda administrators, actions: [],
     )
     monkeypatch.setattr(
         global_seed,
@@ -294,12 +334,12 @@ def test_global_seed_with_reset_dry_run_rolls_back(monkeypatch):
 def test_all_global_accounts_use_demo_password():
     participant = make_valid_data()["participants"][0]
 
-    participant_users = global_seed.create_participant_users([participant])
-    admin_users, administrators = global_seed.create_administrators()
+    participant_users = global_seed.create_participant_users([participant], config)
+    admin_users, administrators = global_seed.create_administrators(config)
 
     all_users = participant_users + admin_users
 
-    assert len(all_users) == 4
+    assert len(all_users) == 6
 
     for user in all_users:
         assert verify_password(
@@ -307,4 +347,4 @@ def test_all_global_accounts_use_demo_password():
             user.password_hash,
         )
 
-    assert len(administrators) == 3
+    assert len(administrators) == 5

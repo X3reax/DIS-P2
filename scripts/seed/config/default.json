@@ -1,5 +1,6 @@
 {
   "seed": 42,
+  "password": "password123",
 
   "regional": {
     "regions": [
@@ -16,11 +17,11 @@
   },
 
   "global": {
-    "administrators": 3
+    "administrators": 5
   },
 
   "readings": {
-    "history_hours": 24,
+    "history_hours": 168,
     "interval_minutes": 15
   }
 }

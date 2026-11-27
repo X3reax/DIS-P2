@@ -7,15 +7,16 @@ import logging
 import os
 from datetime import datetime, timedelta, timezone
 
-from sqlalchemy import delete, select
+from sqlalchemy import create_engine, delete, select
+from sqlalchemy.orm import sessionmaker
 
-from lumigrid.auth import hash_password
-from lumigrid.database import (
+from backend.lumigrid.auth import hash_password
+from backend.lumigrid.database import (
     GlobalSessionLocal,
     SessionLocal,
     init_global_db,
 )
-from lumigrid.models import (
+from backend.lumigrid.models import (
     ActionPerformed,
     Administrator,
     AdministratorAction,
@@ -24,6 +25,7 @@ from lumigrid.models import (
     UserRole,
 )
 from scripts.seed.common import load_config, make_id
+from scripts.seed.generators import admin_email
 from scripts.seed.validators import validate_global_data
 
 logging.basicConfig(
@@ -35,19 +37,24 @@ logger = logging.getLogger(__name__)
 
 ADMIN_SPECS = [
     {
-        "name": "Sam Taylor",
-        "email": "sam.taylor@example.com",
-        "level": 5,
+        "name": "Market Analyst",
+        "level": 1,
     },
     {
         "name": "Grid Operator",
-        "email": "grid.operator@example.com",
         "level": 2,
     },
     {
-        "name": "Market Analyst",
-        "email": "market.analyst@example.com",
-        "level": 1,
+        "name": "Compliance Officer",
+        "level": 3,
+    },
+    {
+        "name": "Sam Taylor",
+        "level": 4,
+    },
+    {
+        "name": "Jiri Musto",
+        "level": 5,
     },
 ]
 
@@ -63,19 +70,19 @@ ACTION_CATALOG = [
         2,
     ),
     (
-        "CREATE_USER",
-        "Register a new Market Participant or Administrator account",
+        "DELETE_USER",
+        "Remove or GDPR-anonymize a user account",
         3,
     ),
     (
-        "DELETE_USER",
-        "Remove or GDPR-anonymize a user account",
+        "CREATE_ADMIN",
+        "Register a new Administrator account",
         4,
     ),
     (
         "UPDATE_ADMIN_LEVEL",
         "Promote or demote an Administrator's privilege level",
-        4,
+        5,
     ),
     (
         "MANAGE_ADMIN_ACTION",
@@ -84,15 +91,79 @@ ACTION_CATALOG = [
     ),
 ]
 
-DEFAULT_SEED_PASSWORD = "password123"
-
 
 def get_region_value(region_id) -> str:
     """Return a region enum as its string value."""
     return region_id.value if hasattr(region_id, "value") else str(region_id)
 
 
-def create_participant_users(participants) -> list[User]:
+def load_regional_participants() -> list[MarketParticipant]:
+    urls_value = os.getenv("REGIONAL_DATABASE_URLS")
+
+    if not urls_value:
+        with SessionLocal() as session:
+            return list(
+                session.scalars(
+                    select(MarketParticipant)
+                    .order_by(MarketParticipant.id)
+                ).all()
+            )
+
+    regional_urls = {}
+
+    for item in urls_value.split(","):
+        if "=" not in item:
+            raise ValueError("Invalid REGIONAL_DATABASE_URLS entry. Expected REGION=URL.")
+
+        region, url = item.split("=", 1)
+
+        if not region.strip() or not url.strip():
+            raise ValueError("REGIONAL_DATABASE_URLS contains an empty region or URL.")
+
+        regional_urls[region.strip()] = url.strip()
+
+    participants = []
+
+    for region, url in regional_urls.items():
+        engine = create_engine(url, pool_pre_ping=True)
+
+        regional_session_factory = sessionmaker(
+            autocommit=False,
+            autoflush=False,
+            bind=engine,
+        )
+
+        try:
+            with regional_session_factory() as session:
+                region_participants = list(
+                    session.scalars(
+                        select(MarketParticipant)
+                        .where(MarketParticipant.region_id == region)
+                        .order_by(MarketParticipant.id)
+                    ).all()
+                )
+
+                if not region_participants:
+                    raise ValueError(
+                        f"No Market Participants found in regional database {region}. "
+                        "Run all regional seeds before the Global seed."
+                    )
+
+                participants.extend(region_participants)
+
+                logger.info(
+                    "Loaded %d participants from %s.",
+                    len(region_participants),
+                    region,
+                )
+
+        finally:
+            engine.dispose()
+
+    return participants
+
+
+def create_participant_users(participants, config: dict) -> list[User]:
     """Create Global accounts matching Regional Market Participants."""
     users = []
 
@@ -102,7 +173,7 @@ def create_participant_users(participants) -> list[User]:
                 id=participant.id,
                 legal_full_name=participant.name,
                 email=participant.email,
-                password_hash=hash_password(DEFAULT_SEED_PASSWORD),
+                password_hash=hash_password(config['password']),
                 role=UserRole.MARKET_PARTICIPANT,
                 region_id=get_region_value(participant.region_id),
                 version=1,
@@ -112,7 +183,7 @@ def create_participant_users(participants) -> list[User]:
     return users
 
 
-def create_administrators() -> tuple[list[User], list[Administrator]]:
+def create_administrators(config: dict) -> tuple[list[User], list[Administrator]]:
     """Create administrator accounts and their privilege records."""
     users = []
     administrators = []
@@ -123,8 +194,8 @@ def create_administrators() -> tuple[list[User], list[Administrator]]:
         user = User(
             id=admin_id,
             legal_full_name=spec["name"],
-            email=spec["email"],
-            password_hash=hash_password(DEFAULT_SEED_PASSWORD),
+            email=admin_email(number),
+            password_hash=hash_password(config['password']),
             role=UserRole.ADMINISTRATOR,
             region_id=None,
             version=1,
@@ -164,59 +235,79 @@ def create_administrator_actions() -> list[AdministratorAction]:
 def create_initial_audit_logs(
     administrators: list[Administrator],
     actions: list[AdministratorAction],
-    participants: list[MarketParticipant],
 ) -> list[ActionPerformed]:
-    """Create representative audit events using real seeded identities."""
+    """Create admin accounts and promote them from the bootstrap administrator."""
+
     admin_by_name = {
-        spec["name"]: administrator
+        spec["name"]: (spec, administrator)
         for spec, administrator in zip(ADMIN_SPECS, administrators)
     }
-    action_by_name = {action.action: action for action in actions}
 
-    now = datetime.now(timezone.utc)
+    action_by_name = {
+        action.action: action
+        for action in actions
+    }
 
-    grid_operator_id = admin_by_name["Grid Operator"].id
+    # Jiri is the bootstrap administrator (level 5).
+    bootstrap_admin = admin_by_name["Jiri Musto"][1]
 
-    create_user_log = ActionPerformed(
-        admin_id=admin_by_name["Sam Taylor"].id,
-        action_id=action_by_name["CREATE_USER"].id,
-        ts=now - timedelta(hours=12),
-        target_user_id=grid_operator_id,
-        reason="Provisioned regional grid operator account",
-        details=json.dumps(
-            {"role": "ADMINISTRATOR", "admin_level": 2},
-            sort_keys=True,
-        ),
-    )
+    if bootstrap_admin.admin_level != 5:
+        raise ValueError("The bootstrap administrator must have level 5.")
 
-    regional_participants = sorted(
-        (
-            participant
-            for participant in participants
-            if get_region_value(participant.region_id) == "SOUTH_WEST_FINLAND"
-        ),
-        key=lambda participant: str(participant.id),
-    )
+    first_event_time = datetime.now(timezone.utc) - timedelta(minutes=30)
 
-    if not regional_participants:
-        raise ValueError(
-            "Cannot create the initial audit log: "
-            "no participant in SOUTH_WEST_FINLAND."
+    logs = []
+    event_number = 0
+
+    # Jiri creates the other administrator accounts.
+    for spec in ADMIN_SPECS:
+        if spec["name"] == "Jiri Musto":
+            continue
+
+        _, target_admin = admin_by_name[spec["name"]]
+
+        event_number += 1
+        logs.append(
+            ActionPerformed(
+                admin_id=bootstrap_admin.id,
+                action_id=action_by_name["CREATE_ADMIN"].id,
+                ts=first_event_time + timedelta(minutes=event_number),
+                target_user_id=target_admin.id,
+                reason=f"Created administrator account for {spec['name']}.",
+                details=json.dumps(
+                    {
+                        "role": "ADMINISTRATOR",
+                        "initial_admin_level": 1,
+                    },
+                    sort_keys=True,
+                ),
+            )
         )
 
-    target_participant = regional_participants[0]
+        # Promote the administrator if their configured level is above 1.
+        if spec["level"] > 1:
+            event_number += 1
+            logs.append(
+                ActionPerformed(
+                    admin_id=bootstrap_admin.id,
+                    action_id=action_by_name["UPDATE_ADMIN_LEVEL"].id,
+                    ts=first_event_time + timedelta(minutes=event_number),
+                    target_user_id=target_admin.id,
+                    reason=f"Promoted {spec['name']} to the configured privilege level.",
+                    details=json.dumps(
+                        {
+                            "previous_level": 1,
+                            "new_level": spec["level"],
+                        },
+                        sort_keys=True,
+                    ),
+                )
+            )
 
-    toggle_sell_log = ActionPerformed(
-        admin_id=admin_by_name["Sam Taylor"].id,
-        action_id=action_by_name["TOGGLE_SELL_ENABLED"].id,
-        ts=now - timedelta(hours=6),
-        target_user_id=target_participant.id,
-        target_region_id="SOUTH_WEST_FINLAND",
-        reason="Temporary grid feeder maintenance — sales paused",
-        details=json.dumps({"sell_enabled": False}, sort_keys=True),
-    )
+        # Store the final privilege level.
+        target_admin.admin_level = spec["level"]
 
-    return [create_user_log, toggle_sell_log]
+    return logs
 
 
 def ensure_global_database_empty(session) -> None:
@@ -244,9 +335,10 @@ def ensure_global_database_empty(session) -> None:
 
 def run_seed(config_path=None, dry_run: bool = False, reset: bool = False) -> dict:
     """Seed Global users, administrators, actions, and audit events."""
+    
     config = load_config(config_path)
 
-    configured_admin_count = config.get("global", {}).get("administrators")
+    configured_admin_count = config['global']['administrators']
     if configured_admin_count != len(ADMIN_SPECS):
         raise ValueError(
             f"Configuration specifies {configured_admin_count} administrators, "
@@ -254,13 +346,7 @@ def run_seed(config_path=None, dry_run: bool = False, reset: bool = False) -> di
         )
 
     init_global_db()
-
-    with SessionLocal() as regional_session:
-        participants = list(
-            regional_session.scalars(
-                select(MarketParticipant).order_by(MarketParticipant.id)
-            ).all()
-        )
+    participants = load_regional_participants()
 
     if not participants:
         raise ValueError(
@@ -275,11 +361,11 @@ def run_seed(config_path=None, dry_run: bool = False, reset: bool = False) -> di
             else:
                 ensure_global_database_empty(global_session)
 
-            participant_users = create_participant_users(participants)
+            participant_users = create_participant_users(participants, config)
 
-            admin_users, administrators = create_administrators()
+            admin_users, administrators = create_administrators(config)
             actions = create_administrator_actions()
-            audit_logs = create_initial_audit_logs(administrators, actions, participants)
+            audit_logs = create_initial_audit_logs(administrators, actions)
 
             users = participant_users + admin_users
 

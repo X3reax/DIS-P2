@@ -13,8 +13,8 @@ from fastapi import Depends, HTTPException, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 from pydantic import BaseModel
 
-from lumigrid.config import get_settings
-from lumigrid.models import UserRole
+from backend.lumigrid.config import get_settings
+from backend.lumigrid.models import UserRole
 
 PBKDF2_ITERATIONS = 200_000
 bearer_scheme = HTTPBearer(auto_error=False)

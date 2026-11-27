@@ -8,7 +8,7 @@ from typing import Optional
 from sqlalchemy import CheckConstraint, DateTime, Index, Numeric, Uuid
 from sqlalchemy.orm import DeclarativeBase, Mapped, mapped_column
 
-from lumigrid.models.market_models import utc_now
+from backend.lumigrid.models.market_models import utc_now
 
 
 class ReadingsBase(DeclarativeBase):

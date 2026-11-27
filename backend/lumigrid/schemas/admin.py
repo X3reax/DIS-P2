@@ -40,14 +40,11 @@ class AdminOverviewSchema(BaseModel):
     regions: List[RegionMetricsSchema] = []
 
 
-class AdminUserCreateRequest(BaseModel):
+class AdminCreateRequest(BaseModel):
     legal_full_name: str = Field(..., min_length=1, max_length=255)
     email: str = Field(..., min_length=3, max_length=255)
     password: str = Field(..., min_length=4, max_length=255)
-    role: UserRole
-    region_id: Optional[str] = None
-    admin_level: Optional[int] = Field(default=None, ge=1, le=5)
-    initial_balance_eur: Decimal = Field(default=Decimal("0.000000"), ge=0)
+    admin_level: int = Field(..., ge=1, le=5)
 
 
 class AdminUserViewSchema(BaseModel):
