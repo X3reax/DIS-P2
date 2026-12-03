@@ -288,15 +288,23 @@ def compute_participant_dashboard(
 
                 gen_direct_kwh += used_gen
                 bat_kwh += used_bat
-                market_bought_kwh += rem_market
+                uncovered_kwh += rem_market
 
-    total_src = gen_direct_kwh + bat_kwh + market_bought_kwh
+    market_bought_kwh = Decimal(db.scalar(
+        select(func.coalesce(func.sum(Trade.kwh), Decimal("0.0000")))
+        .join(Order, Trade.buy_order_id == Order.id)
+        .where(Order.participant_id == participant.id,
+            Order.interval_start >= cutoff_24h,
+            Order.interval_start <= last_update)))
+    unmatched_kwh = max(Decimal("0.0000"), uncovered_kwh - market_bought_kwh)
+
+    total_src = gen_direct_kwh + bat_kwh + market_bought_kwh + unmatched_kwh
     if total_src > Decimal("0.0000"):
         gen_pct = int(round((gen_direct_kwh / total_src) * 100))
         bat_pct = int(round((bat_kwh / total_src) * 100))
         mkt_pct = max(0, 100 - gen_pct - bat_pct)
     else:
-        gen_pct, bat_pct, mkt_pct = 0, 0, 100
+        gen_pct = bat_pct = mkt_pct = unmatched_pct = 0
 
     bat_pct_gauge = 0
     if has_battery and battery_cap_kwh > Decimal("0.0000"):
@@ -310,10 +318,11 @@ def compute_participant_dashboard(
 
     ledger_rows = list(
         db.scalars(
-            select(WalletLedger).where(
-                WalletLedger.participant_id == participant.id,
-                WalletLedger.created_at >= day_start,
-            )
+            select(WalletLedger)
+            .join(Trade, WalletLedger.trade_id == Trade.id)
+            .where(WalletLedger.participant_id == participant.id,
+                    Trade.executed_at >= day_start,
+                    Trade.executed_at <= ref_time)
         ).all()
     )
     sold_today = sum((Decimal(l.amount_eur) for l in ledger_rows if l.amount_eur > 0), Decimal("0.000000"))

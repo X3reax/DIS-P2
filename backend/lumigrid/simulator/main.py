@@ -3,20 +3,19 @@
 import json
 import logging
 import signal
-import sys
 import time
 import uuid
 from datetime import datetime, timezone, timedelta
-from decimal import Decimal
-from typing import Dict, List, Optional
+from typing import List, Optional
 
 from kafka import KafkaProducer
 from sqlalchemy import select
 
-from lumigrid.config import get_settings
-from lumigrid.database import get_db_session
-from lumigrid.models import Device, DeviceType, Installation, MarketParticipant
-from lumigrid.schemas import ReadingEvent
+from backend.lumigrid.config import get_settings
+from backend.lumigrid.database import get_db_session
+from backend.lumigrid.models import Device, Installation, MarketParticipant
+from backend.lumigrid.schemas import ReadingEvent
+from backend.lumigrid.simulator.profiles import device_reading
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] [simulator]: %(message)s")
 logger = logging.getLogger("simulator")
@@ -77,89 +76,22 @@ def fetch_active_devices(region_id: str) -> List[Device]:
 
 
 def generate_reading_for_device(device: Device, interval_start: datetime) -> ReadingEvent:
-    """Generate deterministic simulated readings matching the reference scenario."""
-    name_lower = device.name.lower()
-
-    produced = Decimal("0.0000")
-    consumed = Decimal("0.0000")
-    discharged = Decimal("0.0000")
-    stored = None
-
-    # Reference Scenario mappings
-    # Participant A
-    if "meter a" in name_lower:
-        consumed = Decimal("2.0000")
-    elif "solar a" in name_lower or "gen a" in name_lower:
-        produced = Decimal("6.0000")
-
-    # Participant B
-    elif "meter b" in name_lower:
-        consumed = Decimal("1.0000")
-    elif "wind turbine b" in name_lower or "gen b" in name_lower:
-        produced = Decimal("3.0000")
-
-    # Participant C
-    elif "meter c" in name_lower:
-        consumed = Decimal("5.0000")
-
-    # Participant D
-    elif "meter d" in name_lower:
-        consumed = Decimal("2.0000")
-    elif "solar array d" in name_lower or "gen d1" in name_lower:
-        produced = Decimal("3.0000")
-    elif "biomass gen d" in name_lower or "gen d2" in name_lower:
-        produced = Decimal("2.0000")
-
-    # Participant E
-    elif "meter e" in name_lower:
-        consumed = Decimal("1.0000")
-    elif "battery" in name_lower and "e" in name_lower:
-        discharged = Decimal("2.0000")
-        stored = Decimal("10.0000")
-
-    # Participant F
-    elif "meter f" in name_lower:
-        consumed = Decimal("1.0000")
-    elif "gen f" in name_lower:
-        produced = Decimal("3.0000")
-
-    # Participant G
-    elif "meter g" in name_lower:
-        consumed = Decimal("5.0000")
-
-    # Participant H (North Finland)
-    elif "meter h" in name_lower:
-        consumed = Decimal("2.0000")
-    elif "wind turbine h" in name_lower or "gen h" in name_lower:
-        produced = Decimal("5.0000")
-
-    # Defaults based on type if unspecified (time-of-day aware & capped by device limits)
-    else:
-        hour = interval_start.hour
-        if device.device_type == DeviceType.METER:
-            # Realistic household consumption curve (morning/evening peaks)
-            base_kw = Decimal("1.4") if 7 <= hour <= 22 else Decimal("0.7")
-            consumed = (base_kw * Decimal("0.25")).quantize(Decimal("0.0001"))
-        elif device.device_type == DeviceType.GENERATOR:
-            # Solar-like daytime curve or steady wind
-            if 6 <= hour <= 20:
-                factor = Decimal("0.70") if 10 <= hour <= 15 else Decimal("0.35")
-            else:
-                factor = Decimal("0.15")
-            max_kwh = (
-                (device.production_max_kw * Decimal("0.25"))
-                if device.production_max_kw is not None and device.production_max_kw > 0
-                else Decimal("2.5000")
-            )
-            produced = min(max_kwh, (max_kwh * factor).quantize(Decimal("0.0001")))
-        elif device.device_type == DeviceType.BATTERY:
-            cap = (
-                device.capacity_max_kwh
-                if device.capacity_max_kwh is not None and device.capacity_max_kwh > 0
-                else Decimal("10.0000")
-            )
-            discharged = min(Decimal("1.0000"), (cap * Decimal("0.15")).quantize(Decimal("0.0001")))
-            stored = (cap * Decimal("0.75")).quantize(Decimal("0.0001"))
+    """Generate a smooth, deterministic reading (same model as the Readings seed)."""
+    settings = get_settings()
+    values = device_reading(
+        device.device_type,
+        device.id,
+        interval_start,
+        seed=settings.simulation_seed,
+        interval_minutes=15,
+        energy_source=device.energy_source,
+        production_max_kw=device.production_max_kw,
+        capacity_max_kwh=device.capacity_max_kwh,
+    )
+    produced = values["produced_kwh"]
+    consumed = values["consumed_kwh"]
+    discharged = values["discharged_kwh"]
+    stored = values["stored_energy_kwh"]
 
     return ReadingEvent(
         event_id=uuid.uuid4(),
