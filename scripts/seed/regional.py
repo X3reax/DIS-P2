@@ -24,11 +24,15 @@ from backend.lumigrid.models import (
 )
 
 from scripts.seed.validators import validate_regional_data
-from scripts.seed.common import load_config, make_rng, make_id
+from scripts.seed.common import load_config
+from scripts.seed.identity import (
+    build_population,
+    device_id,
+    device_serial,
+    installation_id,
+    participant_rng,
+)
 from scripts.seed.generators import (
-    specific_name,
-    random_name,
-    random_email,
     random_integer,
     random_decimal,
     random_energy_source,
@@ -54,111 +58,81 @@ def _get_range(config: dict) -> tuple[int, int]:
     return minimum, maximum
 
 
-def seed_participants(session, config: dict, rng) -> list:
-    """Create market participants and their wallets."""
+def seed_participants(session, config: dict, seed: int) -> tuple[list, list, list]:
+    """Create the market participants (and wallets) of the selected regions.
 
+    Identity comes from scripts.seed.identity and never depends on the region
+    or on which regions are seeded in this run.
+    """
     regions = [RegionId(region).value for region in config["regions"]]
-    participants_per_region = config["participants_per_region"]
 
-    if not regions or participants_per_region < 0:
+    if not regions or config["participants_per_region"] < 0:
         raise ValueError("Invalid regions or participants_per_region.")
+
+    population = build_population(config, seed)
+    selected = [person for person in population if person.region in regions]
 
     existing_emails = {
         email.casefold()
         for email in session.scalars(
-            select(MarketParticipant.email).where(
-                MarketParticipant.email.is_not(None)
-            )
+            select(MarketParticipant.email).where(MarketParticipant.email.is_not(None))
         )
     }
 
-    participants = []
-    wallets = []
-    all_regions = config.get("all_regions", regions)
+    participants, wallets, numbers = [], [], []
 
-    for region_index, region in enumerate(regions):
-        region_offset = all_regions.index(region) * participants_per_region
-
-        for participant_index in range(participants_per_region):
-            user_number = region_offset + participant_index + 1
-
-            # ID format = USER-00000001, USER-00000002, ...
-            participant_id = make_id("USER", user_number)
-
-            if session.get(MarketParticipant, participant_id):
-                raise ValueError(
-                    f"Participant {participant_id} already exists. "
-                    "The seed may already have been executed."
-                )
-
-            if participant_index == 0:
-                # To obtain a reproducible user for UI testing
-                name = specific_name(region_index)
-            else:
-                name = random_name(rng)
-
-            email_number = 0
-            email = random_email(name, email_number)
-
-            if "all_regions" in config:
-                region_suffix = region.lower()
-                local_part, domain = email.split("@", 1)
-                email = f"{local_part}.{region_suffix}@{domain}"
-
-            # Check for a similar email in the database, to avoid duplicating them
-            while email.casefold() in existing_emails:
-                # email format = {name}.{surname}[{number} (optional)]@example.com
-                email_number += 1
-                email = random_email(name, email_number)
-
-            existing_emails.add(email.casefold())
-
-            participant = MarketParticipant(
-                id=participant_id,
-                name=name,
-                email=email,
-                region_id=region,
-                buy_enabled=True,
-                sell_enabled=True,
+    for person in selected:
+        if session.get(MarketParticipant, person.id):
+            raise ValueError(
+                f"Participant {person.id} already exists. "
+                "The seed may already have been executed."
             )
+        if person.email.casefold() in existing_emails:
+            raise ValueError(f"E-mail {person.email} already exists in this database.")
 
-            wallet = Wallet(
-                participant_id=participant_id,
-                balance_eur=Decimal("0.000000"),
-                sold_net_eur=Decimal("0.000000"),
-                paid_net_eur=Decimal("0.000000"),
-            )
+        participant = MarketParticipant(
+            id=person.id,
+            name=person.name,
+            email=person.email,
+            region_id=person.region,
+            buy_enabled=True,
+            sell_enabled=True,
+        )
+        wallet = Wallet(
+            participant_id=person.id,
+            balance_eur=Decimal("0.000000"),
+            sold_net_eur=Decimal("0.000000"),
+            paid_net_eur=Decimal("0.000000"),
+        )
 
-            session.add_all([participant, wallet])
-            participants.append(participant)
-            wallets.append(wallet)
-
-            user_number += 1
+        session.add_all([participant, wallet])
+        participants.append(participant)
+        wallets.append(wallet)
+        numbers.append(person.number)
 
     logger.info("Prepared %d market participants.", len(participants))
-    return participants, wallets
+    return participants, wallets, numbers
 
 
-
-def seed_installations(session, participants: list, config: dict, rng):
+def seed_installations(session, participants: list, numbers: list, config: dict, seed: int):
     # Number of installation components (generators + batteries).
     # One installation has one mandatory meter upon creation, so ignored. 
     resource_min, resource_max = _get_range(
         config["resources_per_installation"]
     )
 
-    installation_number = 1
-    device_number = 1
-
     installations = []
     devices = []
 
-    for participant in participants:
+    for participant, number in zip(participants, numbers):
+        rng = participant_rng(seed, number)
+        slot = 0
+
         # Exactly one installation per participant
-        installation_id = make_id("INSTALLATION", installation_number)
+        inst_id = installation_id(number)
 
         installation = Installation(
-            id=installation_id,
+            id=inst_id,
             participant_id=participant.id,
             name=f"{participant.name} - Installation",
         )
@@ -168,18 +142,18 @@ def seed_installations(session, participants: list, config: dict, rng):
 
         # Every installation has exactly one mandatory meter
         meter = Device(
-            id=make_id("DEVICE", device_number),
-            installation_id=installation_id,
+            id=device_id(number, slot),
+            installation_id=inst_id,
             device_type=DeviceType.METER,
             energy_source=None,
             name="Smart Meter",
             device_model="LumiGrid Smart Meter",
-            serial_number=f"LG-DEVICE-{device_number:06d}",
+            serial_number=device_serial(number, slot),
             active=True,
         )
         session.add(meter)
         devices.append(meter)
-        device_number += 1
+        slot += 1
 
         # Generate 0 to 4 optional resources
         resource_count = random_integer(
@@ -194,7 +168,7 @@ def seed_installations(session, participants: list, config: dict, rng):
 
         for _ in range(resource_count):
             resource_type = random_resource_type(rng)
-            device_id = make_id("DEVICE", device_number)
+            new_device_id = device_id(number, slot)
 
             if resource_type == "GENERATOR":
                 generator_count += 1
@@ -223,13 +197,13 @@ def seed_installations(session, participants: list, config: dict, rng):
                 device_name = f"Battery {battery_count}"
 
             device = Device(
-                id=device_id,
-                installation_id=installation_id,
+                id=new_device_id,
+                installation_id=inst_id,
                 device_type=DeviceType[resource_type],
                 energy_source=energy_source,
                 name=device_name,
                 device_model=f"LumiGrid {resource_type.title()}",
-                serial_number=f"LG-DEVICE-{device_number:06d}",
+                serial_number=device_serial(number, slot),
                 active=True,
                 selling_price_eur_kwh=price,
                 production_max_kw=production,
@@ -237,7 +211,7 @@ def seed_installations(session, participants: list, config: dict, rng):
             )
             session.add(device)
             devices.append(device)
-            device_number += 1
+            slot += 1
 
 
         installation.capacity_max_kwh = (
@@ -247,10 +221,12 @@ def seed_installations(session, participants: list, config: dict, rng):
             total_production if total_production > 0 else None
         )
 
-        installation_number += 1
-
-    logger.info("Prepared %d installations and %d devices.", installation_number - 1, device_number - 1)
+    logger.info("Prepared %d installations and %d devices.", len(installations), len(devices))
     return installations, devices
+
+
+def regional_already_seeded(session) -> bool:
+    return session.scalar(select(MarketParticipant.id).limit(1)) is not None
 
 
 def reset_regional_database(session) -> None:
@@ -271,40 +247,32 @@ def run_seed(config_path=None, dry_run: bool = False, reset: bool = False, regio
     """Execute the Regional seed in a single transaction."""
 
     config = load_config(config_path)
+    seed = config["seed"]
     regional_config = dict(config["regional"])
-    all_regions = [
-        RegionId(value).value
-        for value in regional_config["regions"]
-    ]
+    all_regions = [RegionId(value).value for value in regional_config["regions"]]
+
+    # Identity is generated for ALL regions; the run only selects a slice.
+    regional_config["all_regions"] = all_regions
 
     if region is not None:
         selected_region = RegionId(region).value
 
-        if selected_region not in regional_config["regions"]:
+        if selected_region not in all_regions:
             raise ValueError(f"Unknown region: {selected_region}")
 
-        regional_config = {
-            **regional_config,
-            "regions": [region],
-        }
-
-        regional_config["all_regions"] = all_regions
         regional_config["regions"] = [selected_region]
-
-        rng = make_rng(
-            config["seed"] + all_regions.index(selected_region)
-        )
-    else:
-        rng = make_rng(config["seed"])
 
     with SessionLocal() as session:
         try:
             if reset:
-                logger.warning("Resetting Regional database.")
                 reset_regional_database(session)
+            
+            elif regional_already_seeded(session):
+                logger.info("Regional database already seeded; skipping (use --reset to recreate).")
+                return {"skipped": True}
 
-            participants, wallets = seed_participants(session, regional_config, rng)
-            installations, devices = seed_installations(session, participants, regional_config, rng)
+            participants, wallets, numbers = seed_participants(session, regional_config, seed)
+            installations, devices = seed_installations(session, participants, numbers, regional_config, seed)
 
             validate_regional_data(
                 participants=participants,

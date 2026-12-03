@@ -1,5 +1,6 @@
 
 from pathlib import Path
+from pydoc import text
 import sys
 
 from alembic import context
@@ -26,11 +27,23 @@ if not settings.global_database_url:
 database_url = settings._resolve_host_url(settings.global_database_url)
 
 
+def adopt_legacy_version_table(connection, new_name: str) -> None:
+    connection.execute(text(f"""
+        DO $$ BEGIN
+          IF to_regclass('alembic_version') IS NOT NULL
+             AND to_regclass('{new_name}') IS NULL THEN
+            ALTER TABLE alembic_version RENAME TO {new_name};
+          END IF;
+        END $$;"""))
+    connection.commit()
+
+
 # Offline migrations
 def run_migrations_offline() -> None:
     context.configure(
         url=database_url,
         target_metadata=target_metadata,
+        version_table="alembic_version_global",
         literal_binds=True,
         dialect_opts={"paramstyle": "named"},
     )
@@ -52,10 +65,12 @@ def run_migrations_online() -> None:
     )
 
     with connectable.connect() as connection:
+        adopt_legacy_version_table(connection, "alembic_version_global")
         
         context.configure(
             connection=connection,
             target_metadata=target_metadata,
+            version_table="alembic_version_global",
         )
 
         with context.begin_transaction():

@@ -29,7 +29,7 @@ services:
     command: >
       sh -c "
         alembic -c backend/alembic-global.ini upgrade head &&
-        python -m scripts.seed.global_seed --reset
+        python -m scripts.seed.global_seed
       "
     environment:
       GLOBAL_DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-global:5432/lumigrid_global
@@ -193,8 +193,8 @@ services:
       sh -c "
         alembic -c backend/alembic-regional.ini upgrade head &&
         alembic -c backend/alembic-readings.ini upgrade head &&
-        python -m scripts.seed.regional --region SOUTH_WEST_FINLAND --reset &&
-        python -m scripts.seed.readings --reset
+        python -m scripts.seed.regional --region SOUTH_WEST_FINLAND &&
+        python -m scripts.seed.readings
       "
     environment:
       REGION_ID: SOUTH_WEST_FINLAND
@@ -370,8 +370,8 @@ services:
       sh -c "
         alembic -c backend/alembic-regional.ini upgrade head &&
         alembic -c backend/alembic-readings.ini upgrade head &&
-        python -m scripts.seed.regional --region NORTH_FINLAND --reset &&
-        python -m scripts.seed.readings --reset
+        python -m scripts.seed.regional --region NORTH_FINLAND &&
+        python -m scripts.seed.readings
       "
     environment:
       REGION_ID: NORTH_FINLAND
@@ -547,8 +547,8 @@ services:
       sh -c "
         alembic -c backend/alembic-regional.ini upgrade head &&
         alembic -c backend/alembic-readings.ini upgrade head &&
-        python -m scripts.seed.regional --region SOUTH_EAST_FINLAND --reset &&
-        python -m scripts.seed.readings --reset
+        python -m scripts.seed.regional --region SOUTH_EAST_FINLAND &&
+        python -m scripts.seed.readings
       "
     environment:
       REGION_ID: SOUTH_EAST_FINLAND

@@ -39,10 +39,15 @@
 
 ## Demo Credentials
 
-- **Market Participants** (password `password123`):
+- **Market Participants** (single region; password `password123`):
   - `johannes.virtanen@lumigrid.fi` (South-West Finland, Consumer)
   - `olavi.makinen@lumigrid.fi` (North Finland)
   - `juhani.korhonen@lumigrid.fi` (South-East Finland)
+
+- **Market Participants** (multi-region; password `password123`):
+  - `juhani.korhonen.south_west_finland@lumigrid.fi`
+  - `juhani.korhonen.north_finland@lumigrid.fi`
+  - `juhani.korhonen.south_east_finland@lumigrid.fi`
 
 - **Administrators**:
   - `admin1@lumigrid.fi` / `password123` (Level 1 — analysis)

@@ -3,10 +3,8 @@
 
 import argparse
 import logging
-import math
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
-from random import Random
 
 from sqlalchemy import delete, select
 
@@ -15,7 +13,8 @@ from backend.lumigrid.database import (
     ReadingsSessionLocal,
     init_readings_db,
 )
-from backend.lumigrid.models import Device, DeviceType, EnergySource, Reading
+from backend.lumigrid.models import Device, Reading
+from backend.lumigrid.simulator.profiles import device_reading
 
 from scripts.seed.common import load_config
 from scripts.seed.validators import validate_readings_data
@@ -82,124 +81,6 @@ def get_interval_window(
     ]
 
 
-def get_device_rng(seed: int, device_id) -> Random:
-    """Create a deterministic random generator for one device."""
-
-    return Random(f"lumigrid-readings:{seed}:{device_id}")
-
-
-def generate_meter_values(rng: Random) -> dict:
-    """Generate consumption and grid injection measurements."""
-
-    consumed = Decimal(str(rng.uniform(0.03, 0.70)))
-    produced = Decimal(str(rng.uniform(0.0, 0.25)))
-
-    return {
-        "produced_kwh": quantize(produced),
-        "consumed_kwh": quantize(consumed),
-        "discharged_kwh": ZERO,
-        "stored_energy_kwh": None,
-    }
-
-
-def generate_generator_values(
-    device: Device,
-    rng: Random,
-    interval_start: datetime,
-    interval_minutes: int,
-) -> dict:
-    """Generate production according to the energy source."""
-
-    max_power = Decimal(str(device.production_max_kw))
-    interval_hours = Decimal(interval_minutes) / Decimal("60")
-
-    max_energy = max_power * interval_hours
-
-    source = device.energy_source
-    source = source.value if hasattr(source, "value") else str(source)
-
-    local_hour = (
-        interval_start.hour
-        + interval_start.minute / 60
-        + 2
-    ) % 24
-
-    if source == EnergySource.SOLAR_PANEL.value:
-        if 6 <= local_hour <= 20:
-            daylight = math.sin(
-                math.pi * (local_hour - 6) / 14
-            )
-            factor = max(0.0, daylight) * rng.uniform(0.35, 1.0)
-        else:
-            factor = 0.0
-
-    elif source == EnergySource.WIND_TURBINE.value:
-        factor = rng.uniform(0.10, 0.80)
-
-    elif source == EnergySource.HYDRO_DAM.value:
-        factor = rng.uniform(0.45, 0.75)
-
-    elif source == EnergySource.NUCLEAR_PLANT.value:
-        factor = rng.uniform(0.85, 0.95)
-
-    else:
-        factor = rng.uniform(0.10, 0.70)
-
-    produced = max_energy * Decimal(str(factor))
-
-    return {
-        "produced_kwh": quantize(produced),
-        "consumed_kwh": ZERO,
-        "discharged_kwh": ZERO,
-        "stored_energy_kwh": None,
-    }
-
-
-def generate_battery_values(
-    device: Device,
-    rng: Random,
-    previous_energy: Decimal,
-) -> tuple[dict, Decimal]:
-    """Generate battery charging/discharging and remaining energy."""
-
-    capacity = Decimal(str(device.capacity_max_kwh))
-
-    max_flow = capacity * Decimal("0.08")
-    action = rng.random()
-
-    consumed = ZERO
-    discharged = ZERO
-    stored = previous_energy
-
-    if action < 0.40 and stored < capacity:
-        # Charging: consumed energy is converted into stored energy.
-        available_space = capacity - stored
-        consumed = min(
-            max_flow,
-            available_space / BATTERY_EFFICIENCY,
-        )
-        stored += consumed * BATTERY_EFFICIENCY
-
-    elif action < 0.75 and stored > ZERO:
-        # Discharging: stored energy decreases by the withdrawn amount.
-        discharged = min(
-            max_flow,
-            stored * BATTERY_EFFICIENCY,
-        )
-        stored -= discharged / BATTERY_EFFICIENCY
-
-    stored = min(max(stored, ZERO), capacity)
-
-    values = {
-        "produced_kwh": ZERO,
-        "consumed_kwh": quantize(consumed),
-        "discharged_kwh": quantize(discharged),
-        "stored_energy_kwh": quantize(stored),
-    }
-
-    return values, stored
-
-
 def generate_readings(
     devices: list[Device],
     seed: int,
@@ -207,7 +88,11 @@ def generate_readings(
     interval_minutes: int,
     now: datetime | None = None,
 ) -> list[Reading]:
-    """Generate deterministic readings for active devices."""
+    """Generate deterministic, smooth readings for active devices.
+
+    Values come from lumigrid.simulator.profiles (shared with the live
+    simulator), so history and live data form one continuous curve.
+    """
 
     timestamps = get_interval_window(
         history_hours,
@@ -221,38 +106,17 @@ def generate_readings(
         if not device.active:
             continue
 
-        rng = get_device_rng(seed, device.id)
-        previous_energy = ZERO
-
-        if device.device_type == DeviceType.BATTERY:
-            capacity = Decimal(str(device.capacity_max_kwh))
-            previous_energy = quantize(
-                capacity * Decimal(str(rng.uniform(0.20, 0.80)))
-            )
-
         for interval_start in timestamps:
-            if device.device_type == DeviceType.METER:
-                values = generate_meter_values(rng)
-
-            elif device.device_type == DeviceType.GENERATOR:
-                values = generate_generator_values(
-                    device,
-                    rng,
-                    interval_start,
-                    interval_minutes,
-                )
-
-            elif device.device_type == DeviceType.BATTERY:
-                values, previous_energy = generate_battery_values(
-                    device,
-                    rng,
-                    previous_energy,
-                )
-
-            else:
-                raise ValueError(
-                    f"Unsupported device type: {device.device_type}"
-                )
+            values = device_reading(
+                device.device_type,
+                device.id,
+                interval_start,
+                seed=seed,
+                interval_minutes=interval_minutes,
+                energy_source=device.energy_source,
+                production_max_kw=device.production_max_kw,
+                capacity_max_kwh=device.capacity_max_kwh,
+            )
 
             readings.append(
                 Reading(
@@ -267,18 +131,8 @@ def generate_readings(
     return readings
 
 
-def ensure_readings_database_empty(session) -> None:
-    """Prevent accidental duplicate seeding."""
-
-    existing = session.scalars(
-        select(Reading).limit(1)
-    ).first()
-
-    if existing is not None:
-        raise ValueError(
-            "Readings database is not empty. "
-            "Use --reset to replace existing readings."
-        )
+def readings_already_seeded(session) -> bool:
+    return session.scalar(select(Reading.device_id).limit(1)) is not None
 
 
 def reset_readings_database(session) -> None:
@@ -322,10 +176,11 @@ def run_seed(
     with ReadingsSessionLocal() as readings_session:
         try:
             if reset:
-                logger.warning("Resetting Readings database.")
                 reset_readings_database(readings_session)
-            else:
-                ensure_readings_database_empty(readings_session)
+                
+            elif readings(readings_session):
+                logger.info("Regional database already seeded; skipping (use --reset to recreate).")
+                return {"skipped": True}
 
             readings = generate_readings(
                 devices=active_devices,

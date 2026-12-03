@@ -42,7 +42,6 @@ def upgrade() -> None:
         sa.CheckConstraint("stored_energy_kwh IS NULL OR stored_energy_kwh >= 0", name="chk_reading_stored_energy_non_negative"),
     )
 
-    op.create_index("ix_readings_interval_start", "readings", ["interval_start"])
     op.create_index("idx_readings_interval_device", "readings", ["interval_start", "device_id"])
 
     op.execute(
@@ -51,7 +50,8 @@ def upgrade() -> None:
             'readings',
             'interval_start',
             chunk_time_interval => INTERVAL '7 days',
-            if_not_exists => TRUE
+            if_not_exists => TRUE,
+            create_default_indexes => FALSE
         )
         """
     )

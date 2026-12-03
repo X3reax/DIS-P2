@@ -143,10 +143,11 @@ services:
         alembic -c backend/alembic-regional.ini upgrade head &&
         alembic -c backend/alembic-global.ini upgrade head &&
         alembic -c backend/alembic-readings.ini upgrade head &&
-        python -m scripts.seed.run_all --reset
+        python -m scripts.seed.run_all $${SEED_RESET:+--reset}
       "
     environment:
       REGION_ID: ${REGION_ID:-SOUTH_WEST_FINLAND}
+      SEED_RESET: ${SEED_RESET:-}
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-lumigrid}:${POSTGRES_PASSWORD:-lumigrid_secret}@postgres:5432/${POSTGRES_DB:-lumigrid_market}
       GLOBAL_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-lumigrid}:${POSTGRES_PASSWORD:-lumigrid_secret}@postgres-global:5432/lumigrid_global
       TIMESCALE_URL: postgresql+psycopg://${TIMESCALE_USER:-lumigrid}:${TIMESCALE_PASSWORD:-lumigrid_secret}@timescaledb:5432/${TIMESCALE_DB:-lumigrid_readings}

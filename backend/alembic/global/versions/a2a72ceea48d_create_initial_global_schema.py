@@ -1,7 +1,6 @@
 """Create initial global schema
 
 Revision ID: a2a72ceea48d
-Revises: 9356045c1d43
 Create Date: 2026-11-28 01:36:58.805837
 
 """
@@ -9,11 +8,12 @@ from typing import Sequence, Union
 
 from alembic import op
 import sqlalchemy as sa
+from sqlalchemy.dialects import postgresql
 
 
 # revision identifiers, used by Alembic.
 revision: str = 'a2a72ceea48d'
-down_revision: Union[str, Sequence[str], None] = '9356045c1d43'
+down_revision: Union[str, Sequence[str], None] = None
 branch_labels: Union[str, Sequence[str], None] = None
 depends_on: Union[str, Sequence[str], None] = None
 
@@ -74,4 +74,5 @@ def downgrade() -> None:
     op.drop_index(op.f('ix_users_email'), table_name='users')
     op.drop_table('users')
     op.drop_table('administrator_actions')
+    postgresql.ENUM(name='user_role_enum').drop(op.get_bind(), checkfirst=True)
     # ### end Alembic commands ###

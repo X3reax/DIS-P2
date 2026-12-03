@@ -13,6 +13,12 @@
     "resources_per_installation": {
       "min": 0,
       "max": 4
+    },
+    
+    "demo_names": {
+      "SOUTH_WEST_FINLAND": "Johannes Virtanen",
+      "NORTH_FINLAND": "Olavi Mäkinen",
+      "SOUTH_EAST_FINLAND": "Juhani Korhonen"
     }
   },
 

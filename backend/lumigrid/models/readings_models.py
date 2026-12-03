@@ -19,7 +19,7 @@ class Reading(ReadingsBase):
     __tablename__ = "readings"
 
     device_id: Mapped[uuid.UUID] = mapped_column(Uuid(as_uuid=True), primary_key=True)
-    interval_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True, index=True)
+    interval_start: Mapped[datetime] = mapped_column(DateTime(timezone=True), primary_key=True)
     produced_kwh: Mapped[Decimal] = mapped_column(Numeric(12, 4), default=Decimal("0.0000"), nullable=False)
     consumed_kwh: Mapped[Decimal] = mapped_column(Numeric(12, 4), default=Decimal("0.0000"), nullable=False)
     discharged_kwh: Mapped[Decimal] = mapped_column(Numeric(12, 4), default=Decimal("0.0000"), nullable=False)

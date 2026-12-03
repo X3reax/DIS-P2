@@ -310,27 +310,8 @@ def create_initial_audit_logs(
     return logs
 
 
-def ensure_global_database_empty(session) -> None:
-    """Prevent accidental duplicate seeding or overwriting existing data."""
-    tables = (
-        User,
-        Administrator,
-        AdministratorAction,
-        ActionPerformed,
-    )
-
-    existing = []
-
-    for model in tables:
-        count = len(session.scalars(select(model)).all())
-        if count:
-            existing.append(f"{model.__tablename__}: {count}")
-
-    if existing:
-        raise ValueError(
-            "Global database is not empty. Seed aborted to protect existing data. "
-            + "; ".join(existing)
-        )
+def global_already_seeded(session) -> bool:
+    return session.scalar(select(User.id).limit(1)) is not None
 
 
 def run_seed(config_path=None, dry_run: bool = False, reset: bool = False) -> dict:
@@ -356,10 +337,10 @@ def run_seed(config_path=None, dry_run: bool = False, reset: bool = False) -> di
     with GlobalSessionLocal() as global_session:
         try:
             if reset:
-                logger.warning("Resetting existing Global database seed data.")
                 reset_global_database(global_session)
-            else:
-                ensure_global_database_empty(global_session)
+            elif global_already_seeded(global_session):
+                logger.info("Regional database already seeded; skipping (use --reset to recreate).")
+                return {"skipped": True}
 
             participant_users = create_participant_users(participants, config)
 
