@@ -177,9 +177,11 @@ def run_seed(
         try:
             if reset:
                 reset_readings_database(readings_session)
-                
-            elif readings(readings_session):
-                logger.info("Regional database already seeded; skipping (use --reset to recreate).")
+            elif readings_already_seeded(readings_session):
+                logger.info(
+                    "Readings database already seeded; skipping "
+                    "(use --reset to recreate)."
+                )
                 return {"skipped": True}
 
             readings = generate_readings(

@@ -266,16 +266,16 @@ def prepare_run_seed(monkeypatch, global_session):
     return regional_session
 
 
-def test_global_seed_without_reset_rejects_existing_data(monkeypatch):
+def test_global_seed_without_reset_skips_existing_data(monkeypatch):
     global_session = MagicMock()
-    global_session.scalars.return_value.all.return_value = [object()]
+    global_session.scalar.return_value = "existing-user"
 
     prepare_run_seed(monkeypatch, global_session)
 
-    with pytest.raises(ValueError, match="Global database is not empty"):
-        global_seed.run_seed(dry_run=True, reset=False)
+    assert global_seed.run_seed(dry_run=True, reset=False) == {
+        "skipped": True
+    }
 
-    global_session.rollback.assert_called_once()
     global_session.commit.assert_not_called()
     global_session.add_all.assert_not_called()
 

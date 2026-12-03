@@ -6,11 +6,13 @@ from unittest.mock import MagicMock
 
 import pytest
 
+from scripts.seed import readings as readings_seed
 from lumigrid.models import DeviceType, EnergySource
 from scripts.seed.readings import (
     generate_readings,
     get_interval_window,
     reset_readings_database,
+    run_seed,
 )
 from scripts.seed.validators import validate_readings_data
 
@@ -272,3 +274,32 @@ def test_reset_readings_database_deletes_records():
     statement = session.execute.call_args.args[0]
 
     assert statement.table.name == "readings"
+
+
+def test_seed_skips_when_readings_already_exist(monkeypatch):
+    monkeypatch.setattr(
+        readings_seed,
+        "load_config",
+        lambda _config_path: {
+            "seed": 42,
+            "readings": {"history_hours": 24, "interval_minutes": 15},
+        },
+    )
+    monkeypatch.setattr(readings_seed, "init_readings_db", lambda: None)
+
+    regional_context = MagicMock()
+    regional_context.__enter__.return_value.scalars.return_value.all.return_value = (
+        make_devices()
+    )
+    monkeypatch.setattr(
+        readings_seed, "SessionLocal", lambda: regional_context
+    )
+
+    readings_context = MagicMock()
+    readings_session = readings_context.__enter__.return_value
+    readings_session.scalar.return_value = "existing-reading"
+    monkeypatch.setattr(
+        readings_seed, "ReadingsSessionLocal", lambda: readings_context
+    )
+
+    assert run_seed() == {"skipped": True}
