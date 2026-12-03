@@ -22,7 +22,7 @@
    ```bash
    docker compose -f compose.multiregion.yaml up -d --build
    ```
-   Open **http://localhost:8000** in your browser. The Sign-in screen includes one-click **Quick Demo Accounts** for Market Participants across regions and Administrators at levels 1, 2, and 5.
+   Open **http://localhost:8000** in your browser. Select a demo account on the sign-in screen to autofill its credentials, then press **Sign in**.
 
 4. **Run the automated test suite in Docker:**
    ```bash
@@ -45,9 +45,9 @@
   - `juhani.korhonen@lumigrid.fi` (South-East Finland)
 
 - **Market Participants** (multi-region; password `password123`):
-  - `juhani.korhonen.south_west_finland@lumigrid.fi`
-  - `juhani.korhonen.north_finland@lumigrid.fi`
-  - `juhani.korhonen.south_east_finland@lumigrid.fi`
+  - Johannes Virtanen (South-West Finland): `johannes.virtanen@lumigrid.fi`
+  - Olavi Mäkinen (North Finland): `olavi.makinen@lumigrid.fi`
+  - Juhani Korhonen (South-East Finland): `juhani.korhonen@lumigrid.fi`
 
 - **Administrators**:
   - `admin1@lumigrid.fi` / `password123` (Level 1 — analysis)
