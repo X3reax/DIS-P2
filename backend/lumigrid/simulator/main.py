@@ -12,8 +12,8 @@ from kafka import KafkaProducer
 from sqlalchemy import select
 
 from backend.lumigrid.config import get_settings
-from backend.lumigrid.database import get_db_session
-from backend.lumigrid.models import Device, Installation, MarketParticipant
+from backend.lumigrid.database import get_db_session, get_readings_db_session
+from backend.lumigrid.models import Device, Installation, MarketParticipant, Reading
 from backend.lumigrid.schemas import ReadingEvent
 from backend.lumigrid.simulator.profiles import device_reading
 
@@ -38,6 +38,20 @@ def align_to_15_minute_boundary(dt: datetime) -> datetime:
     """Align a datetime to the previous 15-minute boundary."""
     minute = (dt.minute // 15) * 15
     return dt.replace(minute=minute, second=0, microsecond=0)
+
+
+def next_interval_start(now: datetime, latest_interval: Optional[datetime]) -> datetime:
+    """Continue after stored readings without replaying seeded intervals."""
+    current_interval = align_to_15_minute_boundary(now.astimezone(timezone.utc))
+    if latest_interval is None:
+        return current_interval
+
+    if latest_interval.tzinfo is None:
+        latest_interval = latest_interval.replace(tzinfo=timezone.utc)
+    else:
+        latest_interval = latest_interval.astimezone(timezone.utc)
+
+    return max(current_interval, latest_interval + timedelta(minutes=15))
 
 
 def create_kafka_producer(servers: str, max_retries: int = 15) -> KafkaProducer:
@@ -116,7 +130,16 @@ def run_simulator(
 
     producer = create_kafka_producer(settings.effective_kafka_servers)
 
-    current_interval = start_time or align_to_15_minute_boundary(datetime.now(timezone.utc))
+    if start_time is not None:
+        current_interval = start_time
+    else:
+        with get_readings_db_session() as session:
+            latest_interval = session.scalar(
+                select(Reading.interval_start)
+                .order_by(Reading.interval_start.desc())
+                .limit(1)
+            )
+        current_interval = next_interval_start(datetime.now(timezone.utc), latest_interval)
 
     interval_count = 0
     while RUNNING:

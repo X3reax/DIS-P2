@@ -20,9 +20,9 @@
 
 3. **Or start the 3-region isolated deployment (`SOUTH_WEST_FINLAND`, `NORTH_FINLAND`, `SOUTH_EAST_FINLAND`):**
    ```bash
-   docker compose -f compose.multiregion.yaml up -d --build
+   ./scripts/start-multiregion.sh
    ```
-   Open **http://localhost:8000** in your browser. Select a demo account on the sign-in screen to autofill its credentials, then press **Sign in**.
+   The script runs `docker compose -f compose.multiregion.yaml up -d --build` and prints the platform link (**http://localhost:8000**) in the terminal when the command succeeds. Open it in your browser, select a demo account on the sign-in screen to autofill its credentials, then press **Sign in**.
 
 4. **Run the automated test suite in Docker:**
    ```bash

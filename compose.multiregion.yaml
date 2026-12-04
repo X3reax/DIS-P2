@@ -216,6 +216,7 @@ services:
     environment:
       REGION_ID: SOUTH_WEST_FINLAND
       DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-south-west:5432/lumigrid_market_south_west
+      TIMESCALE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@timescaledb-south-west:5432/lumigrid_readings_south_west
       KAFKA_BOOTSTRAP_SERVERS: kafka-south-west:9092
       SIMULATION_MODE: DEMO
       DEMO_INTERVAL_SECONDS: 5
@@ -393,6 +394,7 @@ services:
     environment:
       REGION_ID: NORTH_FINLAND
       DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-north:5432/lumigrid_market_north
+      TIMESCALE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@timescaledb-north:5432/lumigrid_readings_north
       KAFKA_BOOTSTRAP_SERVERS: kafka-north:9092
       SIMULATION_MODE: DEMO
       DEMO_INTERVAL_SECONDS: 5
@@ -570,6 +572,7 @@ services:
     environment:
       REGION_ID: SOUTH_EAST_FINLAND
       DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-south-east:5432/lumigrid_market_south_east
+      TIMESCALE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@timescaledb-south-east:5432/lumigrid_readings_south_east
       KAFKA_BOOTSTRAP_SERVERS: kafka-south-east:9092
       SIMULATION_MODE: DEMO
       DEMO_INTERVAL_SECONDS: 5

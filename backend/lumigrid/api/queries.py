@@ -194,6 +194,7 @@ def compute_participant_dashboard(
     gen_direct_kwh = Decimal("0.0000")
     bat_kwh = Decimal("0.0000")
     market_bought_kwh = Decimal("0.0000")
+    uncovered_kwh = Decimal("0.0000")
 
     has_battery = any(d.device_type == DeviceType.BATTERY for d in devices)
     battery_cap_kwh = sum(
@@ -310,10 +311,10 @@ def compute_participant_dashboard(
     if has_battery and battery_cap_kwh > Decimal("0.0000"):
         bat_pct_gauge = min(100, int(round((stored_kwh / battery_cap_kwh) * 100)))
 
-    # Earnings today from Wallet + WalletLedger (last 24h from last_update or now)
+    # Trade execution times use wall-clock time, unlike accelerated reading intervals.
     wallet = participant.wallet
     wallet_balance = wallet.balance_eur if wallet else Decimal("0.000000")
-    ref_time = last_update or datetime.now(timezone.utc)
+    ref_time = datetime.now(timezone.utc)
     day_start = ref_time - timedelta(hours=24)
 
     ledger_rows = list(
