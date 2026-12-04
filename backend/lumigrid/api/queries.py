@@ -253,6 +253,9 @@ def compute_participant_dashboard(
             latest_cons_kw = round_energy(l_cons * Decimal("4"))
             latest_surplus_kw = round_energy(l_surplus * Decimal("4"))
 
+            dashboard_ref_time = last_update or datetime.now(timezone.utc)
+            cutoff_24h = dashboard_ref_time - timedelta(hours=24)
+
             for pt in today_series[-12:]:
                 spark_prod.append(pt.production_kw)
                 spark_cons.append(pt.consumption_kw)
@@ -267,7 +270,6 @@ def compute_participant_dashboard(
                             break
 
             # Source of consumption over latest 24h (or latest 96 intervals)
-            cutoff_24h = last_update - timedelta(hours=24)
             for dt in sorted_intervals:
                 if dt < cutoff_24h:
                     continue
@@ -296,14 +298,15 @@ def compute_participant_dashboard(
         .join(Order, Trade.buy_order_id == Order.id)
         .where(Order.participant_id == participant.id,
             Order.interval_start >= cutoff_24h,
-            Order.interval_start <= last_update)))
+            Order.interval_start <= dashboard_ref_time)))
     unmatched_kwh = max(Decimal("0.0000"), uncovered_kwh - market_bought_kwh)
 
     total_src = gen_direct_kwh + bat_kwh + market_bought_kwh + unmatched_kwh
     if total_src > Decimal("0.0000"):
         gen_pct = int(round((gen_direct_kwh / total_src) * 100))
         bat_pct = int(round((bat_kwh / total_src) * 100))
-        mkt_pct = max(0, 100 - gen_pct - bat_pct)
+        mkt_pct = int(round((market_bought_kwh / total_src) * 100))
+        unmatched_pct = max(0, 100 - gen_pct - bat_pct - mkt_pct)
     else:
         gen_pct = bat_pct = mkt_pct = unmatched_pct = 0
 
@@ -353,9 +356,11 @@ def compute_participant_dashboard(
             generator_direct_kwh=round_energy(gen_direct_kwh),
             battery_kwh=round_energy(bat_kwh),
             market_bought_kwh=round_energy(market_bought_kwh),
+            unmatched_kwh=round_energy(unmatched_kwh),
             generator_pct=gen_pct,
             battery_pct=bat_pct,
             market_pct=mkt_pct,
+            unmatched_pct=unmatched_pct,
         ),
         battery_storage=BatteryStorageStatus(
             has_battery=has_battery,
