@@ -10,8 +10,6 @@ services:
       POSTGRES_USER: lumigrid
       POSTGRES_PASSWORD: lumigrid_secret
       POSTGRES_DB: lumigrid_global
-    ports:
-      - "5434:5432"
     volumes:
       - pg_data_global:/var/lib/postgresql/data
     healthcheck:
@@ -55,10 +53,8 @@ services:
     restart: unless-stopped
     command: uvicorn lumigrid.api.analysis_app:app --host 0.0.0.0 --port 8000
     environment:
-      ANALYSIS_REGION_DB_URLS: SOUTH_WEST_FINLAND=postgresql+psycopg://lumigrid:lumigrid_secret@postgres-south-west:5432/lumigrid_market_south_west,NORTH_FINLAND=postgresql+psycopg://lumigrid:lumigrid_secret@postgres-north:5432/lumigrid_market_north,SOUTH_EAST_FINLAND=postgresql+psycopg://lumigrid:lumigrid_secret@postgres-south-east:5432/lumigrid_market_south_east
+      ANALYSIS_REGION_DB_URLS: SOUTH_WEST_FINLAND=postgresql+psycopg://lumigrid:lumigrid_secret@replica-south-west:5432/lumigrid_market_south_west?application_name=analysis-api,NORTH_FINLAND=postgresql+psycopg://lumigrid:lumigrid_secret@replica-north:5432/lumigrid_market_north?application_name=analysis-api,SOUTH_EAST_FINLAND=postgresql+psycopg://lumigrid:lumigrid_secret@replica-south-east:5432/lumigrid_market_south_east?application_name=analysis-api
       ANALYSIS_REGION_TS_URLS: SOUTH_WEST_FINLAND=postgresql+psycopg://lumigrid:lumigrid_secret@timescaledb-south-west:5432/lumigrid_readings_south_west,NORTH_FINLAND=postgresql+psycopg://lumigrid:lumigrid_secret@timescaledb-north:5432/lumigrid_readings_north,SOUTH_EAST_FINLAND=postgresql+psycopg://lumigrid:lumigrid_secret@timescaledb-south-east:5432/lumigrid_readings_south_east
-    ports:
-      - "8004:8000"
     healthcheck:
       test: ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
       interval: 5s
@@ -121,16 +117,80 @@ services:
       POSTGRES_USER: lumigrid
       POSTGRES_PASSWORD: lumigrid_secret
       POSTGRES_DB: lumigrid_market_south_west
-    ports:
-      - "5441:5432"
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - max_wal_senders=5
+      - -c
+      - max_replication_slots=5
+      - -c
+      - max_slot_wal_keep_size=1GB
+      - -c
+      - hba_file=/etc/pg_hba.conf
     volumes:
       - pg_data_south_west:/var/lib/postgresql/data
+      - ./scripts/postgres/pg_hba_south_west.conf:/etc/pg_hba.conf:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h localhost -U lumigrid -d lumigrid_market_south_west"]
       interval: 5s
       timeout: 5s
       retries: 20
       start_period: 40s
+    networks:
+      - net-south-west
+
+  replication-user-south-west:
+    image: postgres:16-alpine
+    container_name: lumigrid-replication-user-south-west
+    restart: "no"
+    entrypoint: ["/bin/sh", "/usr/local/bin/ensure-replication-user.sh"]
+    environment:
+      PGHOST: postgres-south-west
+      PGPORT: 5432
+      PGUSER: lumigrid
+      PGPASSWORD: lumigrid_secret
+      PGDATABASE: lumigrid_market_south_west
+      REPLICATION_USER: repl_south_west
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD_SOUTH_WEST:-replication_sw_dev_secret}
+      REPLICATION_SLOT: replica_south_west_slot
+    volumes:
+      - ./scripts/postgres/ensure-replication-user.sh:/usr/local/bin/ensure-replication-user.sh:ro
+    depends_on:
+      postgres-south-west:
+        condition: service_healthy
+    networks:
+      - net-south-west
+
+  replica-south-west:
+    image: postgres:16-alpine
+    container_name: lumigrid-pg-south-west-replica
+    restart: unless-stopped
+    command: ["/bin/sh", "/usr/local/bin/standby-entrypoint.sh"]
+    environment:
+      POSTGRES_USER: lumigrid
+      POSTGRES_PASSWORD: lumigrid_secret
+      POSTGRES_DB: lumigrid_market_south_west
+      PRIMARY_HOST: postgres-south-west
+      REPLICATION_USER: repl_south_west
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD_SOUTH_WEST:-replication_sw_dev_secret}
+      REPLICATION_SLOT: replica_south_west_slot
+    volumes:
+      - pg_replica_data_south_west:/var/lib/postgresql/data
+      - pg_replica_config_south_west:/var/lib/postgresql/replication
+      - ./scripts/postgres/standby-entrypoint.sh:/usr/local/bin/standby-entrypoint.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h localhost -U lumigrid -d lumigrid_market_south_west && psql -U lumigrid -d lumigrid_market_south_west -Atqc 'SELECT pg_is_in_recovery()' | grep -qx t"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 40s
+    depends_on:
+      postgres-south-west:
+        condition: service_healthy
+      replication-user-south-west:
+        condition: service_completed_successfully
     networks:
       - net-south-west
 
@@ -144,8 +204,6 @@ services:
       POSTGRES_DB: lumigrid_readings_south_west
       TS_TUNE_MEMORY: 256MB
       TS_TUNE_NUM_CPUS: "1"
-    ports:
-      - "5442:5432"
     volumes:
       - ts_data_south_west:/var/lib/postgresql/data
     healthcheck:
@@ -175,8 +233,6 @@ services:
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_NUM_PARTITIONS: 1
       KAFKA_HEAP_OPTS: "-Xmx384m -Xms128m"
-    ports:
-      - "9095:9095"
     healthcheck:
       test: ["CMD-SHELL", "nc -z localhost 9092 || exit 1"]
       interval: 5s
@@ -273,8 +329,6 @@ services:
       DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-south-west:5432/lumigrid_market_south_west
       TIMESCALE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@timescaledb-south-west:5432/lumigrid_readings_south_west
       API_PORT: 8000
-    ports:
-      - "8001:8000"
     healthcheck:
       test: ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
       interval: 5s
@@ -299,16 +353,80 @@ services:
       POSTGRES_USER: lumigrid
       POSTGRES_PASSWORD: lumigrid_secret
       POSTGRES_DB: lumigrid_market_north
-    ports:
-      - "5451:5432"
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - max_wal_senders=5
+      - -c
+      - max_replication_slots=5
+      - -c
+      - max_slot_wal_keep_size=1GB
+      - -c
+      - hba_file=/etc/pg_hba.conf
     volumes:
       - pg_data_north:/var/lib/postgresql/data
+      - ./scripts/postgres/pg_hba_north.conf:/etc/pg_hba.conf:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h localhost -U lumigrid -d lumigrid_market_north"]
       interval: 5s
       timeout: 5s
       retries: 20
       start_period: 40s
+    networks:
+      - net-north
+
+  replication-user-north:
+    image: postgres:16-alpine
+    container_name: lumigrid-replication-user-north
+    restart: "no"
+    entrypoint: ["/bin/sh", "/usr/local/bin/ensure-replication-user.sh"]
+    environment:
+      PGHOST: postgres-north
+      PGPORT: 5432
+      PGUSER: lumigrid
+      PGPASSWORD: lumigrid_secret
+      PGDATABASE: lumigrid_market_north
+      REPLICATION_USER: repl_north
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD_NORTH:-replication_north_dev_secret}
+      REPLICATION_SLOT: replica_north_slot
+    volumes:
+      - ./scripts/postgres/ensure-replication-user.sh:/usr/local/bin/ensure-replication-user.sh:ro
+    depends_on:
+      postgres-north:
+        condition: service_healthy
+    networks:
+      - net-north
+
+  replica-north:
+    image: postgres:16-alpine
+    container_name: lumigrid-pg-north-replica
+    restart: unless-stopped
+    command: ["/bin/sh", "/usr/local/bin/standby-entrypoint.sh"]
+    environment:
+      POSTGRES_USER: lumigrid
+      POSTGRES_PASSWORD: lumigrid_secret
+      POSTGRES_DB: lumigrid_market_north
+      PRIMARY_HOST: postgres-north
+      REPLICATION_USER: repl_north
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD_NORTH:-replication_north_dev_secret}
+      REPLICATION_SLOT: replica_north_slot
+    volumes:
+      - pg_replica_data_north:/var/lib/postgresql/data
+      - pg_replica_config_north:/var/lib/postgresql/replication
+      - ./scripts/postgres/standby-entrypoint.sh:/usr/local/bin/standby-entrypoint.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h localhost -U lumigrid -d lumigrid_market_north && psql -U lumigrid -d lumigrid_market_north -Atqc 'SELECT pg_is_in_recovery()' | grep -qx t"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 40s
+    depends_on:
+      postgres-north:
+        condition: service_healthy
+      replication-user-north:
+        condition: service_completed_successfully
     networks:
       - net-north
 
@@ -322,8 +440,6 @@ services:
       POSTGRES_DB: lumigrid_readings_north
       TS_TUNE_MEMORY: 256MB
       TS_TUNE_NUM_CPUS: "1"
-    ports:
-      - "5452:5432"
     volumes:
       - ts_data_north:/var/lib/postgresql/data
     healthcheck:
@@ -353,8 +469,6 @@ services:
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_NUM_PARTITIONS: 1
       KAFKA_HEAP_OPTS: "-Xmx384m -Xms128m"
-    ports:
-      - "9096:9096"
     healthcheck:
       test: ["CMD-SHELL", "nc -z localhost 9092 || exit 1"]
       interval: 5s
@@ -451,8 +565,6 @@ services:
       DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-north:5432/lumigrid_market_north
       TIMESCALE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@timescaledb-north:5432/lumigrid_readings_north
       API_PORT: 8000
-    ports:
-      - "8002:8000"
     healthcheck:
       test: ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
       interval: 5s
@@ -477,16 +589,80 @@ services:
       POSTGRES_USER: lumigrid
       POSTGRES_PASSWORD: lumigrid_secret
       POSTGRES_DB: lumigrid_market_south_east
-    ports:
-      - "5461:5432"
+    command:
+      - postgres
+      - -c
+      - wal_level=replica
+      - -c
+      - max_wal_senders=5
+      - -c
+      - max_replication_slots=5
+      - -c
+      - max_slot_wal_keep_size=1GB
+      - -c
+      - hba_file=/etc/pg_hba.conf
     volumes:
       - pg_data_south_east:/var/lib/postgresql/data
+      - ./scripts/postgres/pg_hba_south_east.conf:/etc/pg_hba.conf:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h localhost -U lumigrid -d lumigrid_market_south_east"]
       interval: 5s
       timeout: 5s
       retries: 20
       start_period: 40s
+    networks:
+      - net-south-east
+
+  replication-user-south-east:
+    image: postgres:16-alpine
+    container_name: lumigrid-replication-user-south-east
+    restart: "no"
+    entrypoint: ["/bin/sh", "/usr/local/bin/ensure-replication-user.sh"]
+    environment:
+      PGHOST: postgres-south-east
+      PGPORT: 5432
+      PGUSER: lumigrid
+      PGPASSWORD: lumigrid_secret
+      PGDATABASE: lumigrid_market_south_east
+      REPLICATION_USER: repl_south_east
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD_SOUTH_EAST:-replication_se_dev_secret}
+      REPLICATION_SLOT: replica_south_east_slot
+    volumes:
+      - ./scripts/postgres/ensure-replication-user.sh:/usr/local/bin/ensure-replication-user.sh:ro
+    depends_on:
+      postgres-south-east:
+        condition: service_healthy
+    networks:
+      - net-south-east
+
+  replica-south-east:
+    image: postgres:16-alpine
+    container_name: lumigrid-pg-south-east-replica
+    restart: unless-stopped
+    command: ["/bin/sh", "/usr/local/bin/standby-entrypoint.sh"]
+    environment:
+      POSTGRES_USER: lumigrid
+      POSTGRES_PASSWORD: lumigrid_secret
+      POSTGRES_DB: lumigrid_market_south_east
+      PRIMARY_HOST: postgres-south-east
+      REPLICATION_USER: repl_south_east
+      REPLICATION_PASSWORD: ${REPLICATION_PASSWORD_SOUTH_EAST:-replication_se_dev_secret}
+      REPLICATION_SLOT: replica_south_east_slot
+    volumes:
+      - pg_replica_data_south_east:/var/lib/postgresql/data
+      - pg_replica_config_south_east:/var/lib/postgresql/replication
+      - ./scripts/postgres/standby-entrypoint.sh:/usr/local/bin/standby-entrypoint.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h localhost -U lumigrid -d lumigrid_market_south_east && psql -U lumigrid -d lumigrid_market_south_east -Atqc 'SELECT pg_is_in_recovery()' | grep -qx t"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 40s
+    depends_on:
+      postgres-south-east:
+        condition: service_healthy
+      replication-user-south-east:
+        condition: service_completed_successfully
     networks:
       - net-south-east
 
@@ -500,8 +676,6 @@ services:
       POSTGRES_DB: lumigrid_readings_south_east
       TS_TUNE_MEMORY: 256MB
       TS_TUNE_NUM_CPUS: "1"
-    ports:
-      - "5462:5432"
     volumes:
       - ts_data_south_east:/var/lib/postgresql/data
     healthcheck:
@@ -531,8 +705,6 @@ services:
       KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
       KAFKA_NUM_PARTITIONS: 1
       KAFKA_HEAP_OPTS: "-Xmx384m -Xms128m"
-    ports:
-      - "9097:9097"
     healthcheck:
       test: ["CMD-SHELL", "nc -z localhost 9092 || exit 1"]
       interval: 5s
@@ -629,8 +801,6 @@ services:
       DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-south-east:5432/lumigrid_market_south_east
       TIMESCALE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@timescaledb-south-east:5432/lumigrid_readings_south_east
       API_PORT: 8000
-    ports:
-      - "8003:8000"
     healthcheck:
       test: ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
       interval: 5s
@@ -652,6 +822,12 @@ volumes:
   ts_data_north:
   pg_data_south_east:
   ts_data_south_east:
+  pg_replica_data_south_west:
+  pg_replica_data_north:
+  pg_replica_data_south_east:
+  pg_replica_config_south_west:
+  pg_replica_config_north:
+  pg_replica_config_south_east:
 
 networks:
   net-global:

@@ -78,7 +78,9 @@ frontend/
 
 3. **Read-Only Analysis Layer (`lumigrid.api.analysis_app`)**:
    - Uses read-only SQLAlchemy sessions to serve participant historical summaries, cross-region market comparisons, energy source mixes, and REMIT price anomaly alerts.
-   - The current Compose files point these sessions at the live regional databases; separate asynchronous read-only replicas, as specified in the design, are not provisioned yet.
+   - In the multiregion Compose stack, market queries use one asynchronous physical streaming standby per region; TimescaleDB queries continue to use each region's primary.
+   - Each market primary has a dedicated `LOGIN REPLICATION` role with no database or table privileges. A replication slot is capped by `max_slot_wal_keep_size=1GB`; this bounds WAL retained for a stopped standby, but a standby that exceeds the retained WAL window must be re-seeded from a fresh base backup.
+   - Analysis starts independently of standby readiness. If a regional market standby is unavailable, participant summaries return a readable region-specific 503 and cross-region overview marks only that region offline.
 
 ## Prototype gaps against the design document
 
@@ -89,8 +91,8 @@ implements its service boundaries, but not every deployment and storage detail:
 | --- | --- |
 | One independent Regional stack per region | `compose.multiregion.yaml` provides three stacks. `compose.yaml` is a single-region development setup. |
 | Separate Regional APIs, reachable through the Global API | Requests are routed through the Global API in the application. Compose also publishes Regional API host ports for local development. |
-| Internal databases and Kafka are accessed only by their designated services | Compose publishes database and Kafka host ports for local development; all single-region services share one bridge network. |
-| Region-local PostgreSQL databases and read-only asynchronous Analysis replicas | Each region has a market PostgreSQL and a TimescaleDB. The Analysis API opens read-only SQLAlchemy sessions, but Compose points it at the live databases rather than provisioning replicas. |
+| Internal databases and Kafka are accessed only by their designated services | `compose.multiregion.yaml` publishes only the Global API on port 8000; the single-region development Compose file remains a separate setup. |
+| Region-local PostgreSQL databases and read-only asynchronous Analysis replicas | Each region has a market PostgreSQL primary, an asynchronous physical standby for Analysis, and a TimescaleDB primary. WAL retention per replication slot is capped at 1GB; a standby that falls behind beyond retained WAL needs a fresh base backup. |
 | Stateless Global API runs as several instances | The API is stateless, but the local Compose files start one instance. |
 
 These are deployment/storage gaps, not reasons to split the shared Python package:

@@ -10,6 +10,7 @@ from typing import Dict, Generator, List, Optional, Tuple
 
 from fastapi import Depends, FastAPI, HTTPException, Query, status
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from lumigrid.api.queries import compute_participant_summary, compute_region_summary, period_cutoff
@@ -71,6 +72,16 @@ class AnalysisSessionProvider:
     @contextmanager
     def get_region_sessions(self, region_id: str) -> Generator[Tuple[Session, Session], None, None]:
         self._ensure_init()
+        if self._db_factories and region_id not in self._db_factories:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"Analysis market replica is not configured for region {region_id}.",
+            )
+        if self._ts_factories and region_id not in self._ts_factories:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"Analysis TimescaleDB is not configured for region {region_id}.",
+            )
         db_factory = self._db_factories.get(region_id, SessionLocal)
         ts_factory = self._ts_factories.get(region_id, ReadingsSessionLocal)
         db = db_factory()
@@ -100,8 +111,9 @@ def health_check(provider: AnalysisSessionProvider = Depends(get_analysis_provid
                 db.execute(select(1)).scalar()
                 ts.execute(select(1)).scalar()
             status_map[reg] = "connected"
-        except Exception as exc:
-            status_map[reg] = f"unavailable: {exc}"
+        except Exception:
+            logger.exception("Analysis health check failed for region %s", reg)
+            status_map[reg] = "unavailable: regional data source could not be reached"
     return {
         "status": "healthy",
         "mode": "read_only_analysis",
@@ -121,11 +133,20 @@ def get_participant_historical_summary(
     provider: AnalysisSessionProvider = Depends(get_analysis_provider),
 ):
     """Serve Market Participant historical reports from the read-only Analysis layer."""
-    with provider.get_region_sessions(region_id) as (db, ts):
-        participant = db.get(MarketParticipant, participant_id)
-        if not participant or participant.region_id != region_id:
-            raise HTTPException(status_code=404, detail="Participant not found in region")
-        return compute_participant_summary(participant, period, db, ts)
+    try:
+        with provider.get_region_sessions(region_id) as (db, ts):
+            participant = db.get(MarketParticipant, participant_id)
+            if not participant or participant.region_id != region_id:
+                raise HTTPException(status_code=404, detail="Participant not found in region")
+            return compute_participant_summary(participant, period, db, ts)
+    except HTTPException:
+        raise
+    except SQLAlchemyError as exc:
+        logger.exception("Analysis summary query failed for region %s", region_id)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Analysis data for region {region_id} is temporarily unavailable; its replica could not be reached.",
+        ) from exc
 
 
 @app.get("/v1/analysis/overview", response_model=AnalysisOverviewSchema)
