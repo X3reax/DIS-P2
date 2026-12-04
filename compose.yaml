@@ -1,3 +1,4 @@
+
 services:
   postgres-global:
     image: postgres:16-alpine
@@ -20,36 +21,67 @@ services:
     networks:
       - lumigrid-net
 
-  init-global-db:
-    build: .
-    container_name: lumigrid-init-global-db
-    command: python scripts/seed_global_db.py
-    environment:
-      GLOBAL_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-lumigrid}:${POSTGRES_PASSWORD:-lumigrid_secret}@postgres-global:5432/lumigrid_global
-    depends_on:
-      postgres-global:
-        condition: service_healthy
-    networks:
-      - lumigrid-net
-
   postgres:
     image: postgres:16-alpine
     container_name: lumigrid-postgres
     restart: unless-stopped
+    command:
+      - "postgres"
+      - "-c"
+      - "wal_level=replica"
+      - "-c"
+      - "max_wal_senders=10"
+      - "-c"
+      - "max_replication_slots=10"
+      - "-c"
+      - "hot_standby=on"
+      - "-c"
+      - "hba_file=/etc/postgresql/pg_hba.conf"
     environment:
       POSTGRES_USER: ${POSTGRES_USER:-lumigrid}
       POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lumigrid_secret}
+      POSTGRES_REPLICATION_PASSWORD: ${POSTGRES_REPLICATION_PASSWORD:-replication_secret}
       POSTGRES_DB: ${POSTGRES_DB:-lumigrid_market}
     ports:
       - "5432:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
+      - ./docker/postgres/primary/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+      - ./docker/postgres/primary/01-replication-user.sh:/docker-entrypoint-initdb.d/01-replication-user.sh:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -h localhost -U ${POSTGRES_USER:-lumigrid} -d ${POSTGRES_DB:-lumigrid_market}"]
       interval: 5s
       timeout: 5s
       retries: 20
       start_period: 40s
+    networks:
+      - lumigrid-net
+
+  postgres-standby:
+    image: postgres:16-alpine
+    container_name: lumigrid-postgres-standby
+    restart: unless-stopped
+    user: postgres
+    entrypoint: ["/bin/bash", "/usr/local/bin/start-standby.sh"]
+    environment:
+      PGDATA: /var/lib/postgresql/data
+      POSTGRES_REPLICATION_PASSWORD: ${POSTGRES_REPLICATION_PASSWORD:-replication_secret}
+      PRIMARY_HOST: postgres
+      STANDBY_NAME: analysis_replica
+    volumes:
+      - postgres_standby_data:/var/lib/postgresql/data
+      - ./docker/postgres/standby/start-standby.sh:/usr/local/bin/start-standby.sh:ro
+    depends_on:
+      postgres:
+        condition: service_healthy
+    ports:
+      - "5435:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h localhost -U lumigrid -d lumigrid_market"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
     networks:
       - lumigrid-net
 
@@ -109,13 +141,22 @@ services:
     build: .
     container_name: lumigrid-init-db
     command: >
-      sh -c "alembic upgrade head && python scripts/seed_database.py --with-history"
+      sh -c "
+        alembic -c backend/alembic-regional.ini upgrade head &&
+        alembic -c backend/alembic-global.ini upgrade head &&
+        alembic -c backend/alembic-readings.ini upgrade head &&
+        python -m scripts.seed.run_all $${SEED_RESET:+--reset}
+      "
     environment:
       REGION_ID: ${REGION_ID:-SOUTH_WEST_FINLAND}
+      SEED_RESET: ${SEED_RESET:-}
       DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-lumigrid}:${POSTGRES_PASSWORD:-lumigrid_secret}@postgres:5432/${POSTGRES_DB:-lumigrid_market}
+      GLOBAL_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-lumigrid}:${POSTGRES_PASSWORD:-lumigrid_secret}@postgres-global:5432/lumigrid_global
       TIMESCALE_URL: postgresql+psycopg://${TIMESCALE_USER:-lumigrid}:${TIMESCALE_PASSWORD:-lumigrid_secret}@timescaledb:5432/${TIMESCALE_DB:-lumigrid_readings}
     depends_on:
       postgres:
+        condition: service_healthy
+      postgres-global:
         condition: service_healthy
       timescaledb:
         condition: service_healthy
@@ -183,8 +224,8 @@ services:
     command: uvicorn lumigrid.api.regional_app:app --host 0.0.0.0 --port 8000
     environment:
       REGION_ID: ${REGION_ID:-SOUTH_WEST_FINLAND}
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-lumigrid}:${POSTGRES_PASSWORD:-lumigrid_secret}@postgres:5432/${POSTGRES_DB:-lumigrid_market}
-      TIMESCALE_URL: postgresql+psycopg://${TIMESCALE_USER:-lumigrid}:${TIMESCALE_PASSWORD:-lumigrid_secret}@timescaledb:5432/${TIMESCALE_DB:-lumigrid_readings}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-lumigrid}:${POSTGRES_PASSWORD:-lumigrid_secret}@postgres:5432,postgres-standby:5432/${POSTGRES_DB:-lumigrid_market}
+      TIMESCALE_URL: postgresql+psycopg://${TIMESCALE_USER:-lumigrid}:${TIMESCALE_PASSWORD:-lumigrid_secret}@timescaledb:5432,timescaledb-replica:5432/${TIMESCALE_DB:-lumigrid_readings}
       API_PORT: 8000
     ports:
       - "8001:8000"
@@ -242,7 +283,7 @@ services:
       retries: 15
       start_period: 20s
     depends_on:
-      init-global-db:
+      init-db:
         condition: service_completed_successfully
       regional-api:
         condition: service_healthy
@@ -267,14 +308,13 @@ services:
         condition: service_healthy
       init-db:
         condition: service_completed_successfully
-      init-global-db:
-        condition: service_completed_successfully
     networks:
       - lumigrid-net
 
 volumes:
   postgres_global_data:
   postgres_data:
+  postgres_standby_data:
   timescaledb_data:
 
 networks:

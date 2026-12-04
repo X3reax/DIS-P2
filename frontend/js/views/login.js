@@ -2,13 +2,16 @@ import { api, setSession } from "../api.js";
 import { showModal, showToast } from "../app.js";
 
 const DEMO_ACCOUNTS = [
-  { label: "Alex Rivera (Solar, SW)", email: "alex.rivera@lumigrid.fi", pass: "password123" },
-  { label: "Elena Nieminen (Battery, SW)", email: "elena.nieminen@lumigrid.fi", pass: "password123" },
-  { label: "Laura Virtanen (Consumer, SW)", email: "laura.virtanen@lumigrid.fi", pass: "password123" },
-  { label: "Olli Makinen (Wind, North)", email: "olli.makinen@lumigrid.fi", pass: "password123" },
-  { label: "Sam Taylor (Admin L5)", email: "sam.taylor@lumigrid.fi", pass: "admin123" },
-  { label: "Grid Operator (Admin L2)", email: "operator@lumigrid.fi", pass: "operator123" },
-  { label: "Market Analyst (Admin L1)", email: "analyst@lumigrid.fi", pass: "analyst123" },
+  { label: "Johannes Virtanen (Battery + Other, SW)", email: "johannes.virtanen@lumigrid.fi", pass: "password123" },
+  { label: "Olavi Mäkinen (Battery, North)",          email: "olavi.makinen@lumigrid.fi",     pass: "password123" },
+  { label: "Juhani Korhonen (Wind + Battery, SE)",    email: "juhani.korhonen@lumigrid.fi",   pass: "password123" },
+
+  // Administrators emails
+  { label: "CEO (Admin L5)", email: "admin5@lumigrid.fi", pass: "password123" },
+  { label: "Sam Taylor (Admin L4)", email: "admin4@lumigrid.fi", pass: "password123" },
+  { label: "Compliance Officer (Admin L3)", email: "admin3@lumigrid.fi", pass: "password123" },
+  { label: "Grid Operator (Admin L2)", email: "admin2@lumigrid.fi", pass: "password123" },
+  { label: "Market Analyst (Admin L1)", email: "admin1@lumigrid.fi", pass: "password123" },
 ];
 
 export function renderLoginView(root, onAuthenticated) {
@@ -47,12 +50,12 @@ export function renderLoginView(root, onAuthenticated) {
         <form id="login-form" class="login-form">
           <div class="form-group">
             <label class="form-label" for="login-email">Email</label>
-            <input id="login-email" class="form-control" type="email" placeholder="name@example.com" required />
+            <input id="login-email" name="email" class="form-control" type="email" autocomplete="username" placeholder="name@example.com" required />
           </div>
           <div class="form-group">
             <label class="form-label" for="login-password">Password</label>
             <div class="input-wrap">
-              <input id="login-password" class="form-control" type="password" placeholder="Your password" required />
+              <input id="login-password" name="password" class="form-control" type="password" autocomplete="current-password" placeholder="Your password" required />
               <button type="button" id="toggle-pwd" class="eye-btn" title="Show/hide password">
                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
                   <path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"/>
@@ -69,9 +72,12 @@ export function renderLoginView(root, onAuthenticated) {
         </div>
 
         <div class="demo-accounts-card">
-          <div class="demo-accounts-title">Quick Demo Accounts</div>
+          <div class="demo-accounts-title">Autofill a demo account</div>
+          <p class="demo-accounts-hint">
+            Select an account to fill in the credentials, then press Sign in.
+          </p>
           <div class="demo-chips">
-            ${DEMO_ACCOUNTS.map((a, idx) => `<button type="button" class="demo-chip" data-demo-idx="${idx}">${a.label}</button>`).join("")}
+            ${DEMO_ACCOUNTS.map((a, idx) => `<button type="button" class="demo-chip" data-demo-idx="${idx}" aria-pressed="false">${a.label}</button>`).join("")}
           </div>
         </div>
       </div>
@@ -89,6 +95,11 @@ export function renderLoginView(root, onAuthenticated) {
       const acc = DEMO_ACCOUNTS[Number(btn.dataset.demoIdx)];
       emailEl.value = acc.email;
       pwdEl.value = acc.pass;
+      root.querySelectorAll("[data-demo-idx]").forEach((accountButton) => {
+        const selected = accountButton === btn;
+        accountButton.classList.toggle("is-selected", selected);
+        accountButton.setAttribute("aria-pressed", String(selected));
+      });
     });
   });
 

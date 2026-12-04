@@ -20,9 +20,9 @@
 
 3. **Or start the 3-region isolated deployment (`SOUTH_WEST_FINLAND`, `NORTH_FINLAND`, `SOUTH_EAST_FINLAND`):**
    ```bash
-   docker compose -f compose.multiregion.yaml up -d --build
+   ./scripts/start-multiregion.sh
    ```
-   Open **http://localhost:8000** in your browser. The Sign-in screen includes one-click **Quick Demo Accounts** for Market Participants across regions and Administrators at levels 1, 2, and 5.
+   The script runs `docker compose -f compose.multiregion.yaml up -d --build` and prints the platform link (**http://localhost:8000**) in the terminal when the command succeeds. Open it in your browser, select a demo account on the sign-in screen to autofill its credentials, then press **Sign in**.
 
 4. **Run the automated test suite in Docker:**
    ```bash
@@ -39,16 +39,26 @@
 
 ## Demo Credentials
 
-- **Market Participants** (password `password123`):
-  - `alex.rivera@lumigrid.fi` (South-West Finland, Solar Prosumer)
-  - `elena.nieminen@lumigrid.fi` (South-West Finland, Battery Prosumer)
-  - `laura.virtanen@lumigrid.fi` (South-West Finland, Consumer)
-  - `olli.makinen@lumigrid.fi` (North Finland, Wind Prosumer)
-  - `jukka.heikkinen@lumigrid.fi` (South-East Finland, Solar Prosumer)
+- **Market Participants** (single region; password `password123`):
+  - `johannes.virtanen@lumigrid.fi` (South-West Finland, Consumer)
+  - `olavi.makinen@lumigrid.fi` (North Finland)
+  - `juhani.korhonen@lumigrid.fi` (South-East Finland)
+
+- **Market Participants** (multi-region; password `password123`):
+  - Johannes Virtanen (South-West Finland): `johannes.virtanen@lumigrid.fi`
+  - Olavi Mäkinen (North Finland): `olavi.makinen@lumigrid.fi`
+  - Juhani Korhonen (South-East Finland): `juhani.korhonen@lumigrid.fi`
+
 - **Administrators**:
-  - `sam.taylor@lumigrid.fi` / `admin123` (Level 5 — full privileges)
-  - `operator@lumigrid.fi` / `operator123` (Level 2 — toggle participant buy/sell flags)
-  - `analyst@lumigrid.fi` / `analyst123` (Level 1 — read-only supervision & analysis)
+  - `admin1@lumigrid.fi` / `password123` (Level 1 — analysis)
+  - `admin2@lumigrid.fi` / `password123` (Level 2 — trade-level actions privileges)
+  - `admin3@lumigrid.fi` / `password123` (Level 3 — participant-level actions privileges)
+  - `admin4@lumigrid.fi` / `password123` (Level 4 — admin-level actions privileges)
+  - `admin5@lumigrid.fi` / `password123` (Level 5 — full privileges)
+
+For simplicity, admin ID is the same as the level of administration.
+
+---
 
 Project documentation is in [`docs/`](docs/):
 [architecture and implementation gaps](docs/ARCHITECTURE.md),

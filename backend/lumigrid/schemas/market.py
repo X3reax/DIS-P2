@@ -223,6 +223,8 @@ class DashboardSeriesPoint(BaseModel):
 class ConsumptionSourceBreakdown(BaseModel):
     generator_direct_kwh: Decimal
     battery_kwh: Decimal
+    unmatched_kwh: Decimal = Decimal("0.0000")
+    unmatched_pct: int = 0
     market_bought_kwh: Decimal
     generator_pct: int
     battery_pct: int

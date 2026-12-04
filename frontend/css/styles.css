@@ -263,6 +263,12 @@ button, input, select, textarea {
   margin-bottom: 0.55rem;
 }
 
+.demo-accounts-hint {
+  color: var(--text-600);
+  font-size: 0.76rem;
+  margin-bottom: 0.65rem;
+}
+
 .demo-chips {
   display: flex;
   flex-wrap: wrap;
@@ -281,6 +287,15 @@ button, input, select, textarea {
 }
 
 .demo-chip:hover {
+  background: var(--emerald-100);
+  border-color: var(--emerald-500);
+  color: var(--emerald-700);
+}
+
+.demo-chip:focus-visible,
+.demo-chip.is-selected {
+  outline: 2px solid var(--emerald-600);
+  outline-offset: 2px;
   background: var(--emerald-100);
   border-color: var(--emerald-500);
   color: var(--emerald-700);

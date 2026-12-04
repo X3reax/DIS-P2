@@ -8,13 +8,15 @@ from datetime import datetime, timezone
 from decimal import Decimal
 from typing import Dict, Generator, List, Optional, Tuple
 
+from fastapi.responses import JSONResponse
 from fastapi import Depends, FastAPI, HTTPException, Query, status
 from sqlalchemy import select
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
 from lumigrid.api.queries import compute_participant_summary, compute_region_summary, period_cutoff
 from lumigrid.config import get_settings, round_energy, round_money
-from lumigrid.database import SessionLocal, ReadingsSessionLocal, build_engine
+from lumigrid.database import build_engine
 from lumigrid.models import (
     Device,
     DeviceType,
@@ -43,7 +45,7 @@ app = FastAPI(
 
 
 class AnalysisSessionProvider:
-    """Provides read-only SQLAlchemy sessions per region (supports multi-region URLs or local fallback)."""
+    """Provides read-only SQLAlchemy sessions for every configured region."""
 
     def __init__(self) -> None:
         self._db_factories: Dict[str, sessionmaker] = {}
@@ -53,28 +55,68 @@ class AnalysisSessionProvider:
     def _ensure_init(self) -> None:
         if self._initialized:
             return
+
         settings = get_settings()
-        for region, url in settings.parsed_analysis_region_db_urls.items():
-            eng = build_engine(url, readonly=True)
-            self._db_factories[region] = sessionmaker(autocommit=False, autoflush=False, bind=eng)
-        for region, url in settings.parsed_analysis_region_ts_urls.items():
-            eng = build_engine(url, readonly=True)
-            self._ts_factories[region] = sessionmaker(autocommit=False, autoflush=False, bind=eng)
+        market_urls = settings.parsed_analysis_region_db_urls
+        readings_urls = settings.parsed_analysis_region_ts_urls
+
+        if not market_urls or not readings_urls:
+            raise RuntimeError(
+                "Analysis replica URLs are missing. "
+                "Both ANALYSIS_REGION_DB_URLS and ANALYSIS_REGION_TS_URLS are required."
+            )
+
+        if set(market_urls) != set(readings_urls):
+            raise RuntimeError(
+                "Analysis replica configuration mismatch. "
+                f"Market regions: {sorted(market_urls)}; "
+                f"Readings regions: {sorted(readings_urls)}."
+            )
+
+        for region, url in market_urls.items():
+            engine = build_engine(url, readonly=True)
+            self._db_factories[region] = sessionmaker(
+                autocommit=False,
+                autoflush=False,
+                bind=engine,
+            )
+
+        for region, url in readings_urls.items():
+            engine = build_engine(url, readonly=True)
+            self._ts_factories[region] = sessionmaker(
+                autocommit=False,
+                autoflush=False,
+                bind=engine,
+            )
+
         self._initialized = True
 
     def configured_regions(self) -> List[str]:
         self._ensure_init()
-        if self._db_factories:
-            return list(self._db_factories.keys())
-        return [get_settings().region_id]
+        return sorted(self._db_factories.keys())
 
     @contextmanager
-    def get_region_sessions(self, region_id: str) -> Generator[Tuple[Session, Session], None, None]:
+    def get_region_sessions(
+        self,
+        region_id: str,
+    ) -> Generator[Tuple[Session, Session], None, None]:
         self._ensure_init()
-        db_factory = self._db_factories.get(region_id, SessionLocal)
-        ts_factory = self._ts_factories.get(region_id, ReadingsSessionLocal)
-        db = db_factory()
-        ts = ts_factory()
+
+        if region_id not in self._db_factories:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"Analysis market replica is not configured for {region_id}.",
+            )
+
+        if region_id not in self._ts_factories:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail=f"Analysis TimescaleDB replica is not configured for {region_id}.",
+            )
+
+        db = self._db_factories[region_id]()
+        ts = self._ts_factories[region_id]()
+
         try:
             yield db, ts
         finally:
@@ -89,25 +131,56 @@ def get_analysis_provider() -> AnalysisSessionProvider:
     return _default_provider
 
 
-@app.get("/health", status_code=status.HTTP_200_OK)
+
+@app.get("/health")
 def health_check(provider: AnalysisSessionProvider = Depends(get_analysis_provider)):
     """Report Analysis Layer health and reachable regional replicas."""
-    regions = provider.configured_regions()
+
+    try:
+        regions = provider.configured_regions()
+    except Exception:
+        logger.exception("Analysis replica configuration is invalid")
+        return JSONResponse(
+            status_code=503,
+            content={
+                "status": "unhealthy",
+                "mode": "read_only_analysis",
+                "regions": {},
+                "detail": "Analysis replica configuration is invalid.",
+            },
+        )
+
     status_map = {}
+
     for reg in regions:
         try:
             with provider.get_region_sessions(reg) as (db, ts):
                 db.execute(select(1)).scalar()
                 ts.execute(select(1)).scalar()
+
             status_map[reg] = "connected"
-        except Exception as exc:
-            status_map[reg] = f"unavailable: {exc}"
-    return {
-        "status": "healthy",
-        "mode": "read_only_analysis",
-        "regions": status_map,
-        "timestamp": datetime.now(timezone.utc).isoformat(),
-    }
+
+        except Exception:
+            logger.exception(
+                "Analysis health check failed for region %s",
+                reg,
+            )
+            status_map[reg] = "unavailable"
+
+    all_connected = bool(status_map) and all(
+        value == "connected" for value in status_map.values()
+    )
+
+    return JSONResponse(
+        status_code=200 if all_connected else 503,
+        content={
+            "status": "healthy" if all_connected else "degraded",
+            "mode": "read_only_analysis",
+            "regions": status_map,
+            "timestamp": datetime.now(timezone.utc).isoformat(),
+        },
+    )
+
 
 
 @app.get(
@@ -121,11 +194,20 @@ def get_participant_historical_summary(
     provider: AnalysisSessionProvider = Depends(get_analysis_provider),
 ):
     """Serve Market Participant historical reports from the read-only Analysis layer."""
-    with provider.get_region_sessions(region_id) as (db, ts):
-        participant = db.get(MarketParticipant, participant_id)
-        if not participant or participant.region_id != region_id:
-            raise HTTPException(status_code=404, detail="Participant not found in region")
-        return compute_participant_summary(participant, period, db, ts)
+    try:
+        with provider.get_region_sessions(region_id) as (db, ts):
+            participant = db.get(MarketParticipant, participant_id)
+            if not participant or participant.region_id != region_id:
+                raise HTTPException(status_code=404, detail="Participant not found in region")
+            return compute_participant_summary(participant, period, db, ts)
+    except HTTPException:
+        raise
+    except SQLAlchemyError as exc:
+        logger.exception("Analysis summary query failed for region %s", region_id)
+        raise HTTPException(
+            status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+            detail=f"Analysis data for region {region_id} is temporarily unavailable; its replica could not be reached.",
+        ) from exc
 
 
 @app.get("/v1/analysis/overview", response_model=AnalysisOverviewSchema)

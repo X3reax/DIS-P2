@@ -1,5 +1,6 @@
 """LumiGrid configuration settings."""
 
+from pathlib import Path
 from functools import lru_cache
 from decimal import Decimal, ROUND_HALF_UP
 from typing import Dict, Optional
@@ -55,6 +56,8 @@ class Settings(BaseSettings):
     postgres_db: str = Field(default="lumigrid_market", alias="POSTGRES_DB")
     database_url: Optional[str] = Field(default=None, alias="DATABASE_URL")
 
+    market_replica_db_url: str | None = None
+
     # Global Entry Layer PostgreSQL (users, administrators, action catalog, audit log)
     global_database_url: Optional[str] = Field(default=None, alias="GLOBAL_DATABASE_URL")
 
@@ -73,6 +76,9 @@ class Settings(BaseSettings):
     simulation_mode: str = Field(default="DEMO", alias="SIMULATION_MODE")
     demo_interval_seconds: int = Field(default=5, alias="DEMO_INTERVAL_SECONDS")
     interval_timeout_seconds: int = Field(default=10, alias="INTERVAL_TIMEOUT_SECONDS")
+    
+    # Must equal "seed" in scripts/seed/config/default.json so live readings continue the seeded history
+    simulation_seed: int = Field(default=42, alias="SIMULATION_SEED")
 
     # Auth & JWT
     jwt_secret: str = Field(
@@ -110,12 +116,25 @@ class Settings(BaseSettings):
         return host
 
     def _resolve_host_url(self, url: str) -> str:
-        if "@postgres:" in url and not self._is_host_resolvable("postgres"):
-            url = url.replace("@postgres:5432", "@localhost:5432").replace("@postgres:", "@localhost:")
-        if "@postgres-global:" in url and not self._is_host_resolvable("postgres-global"):
-            url = url.replace("@postgres-global:5432", "@localhost:5434").replace("@postgres-global:", "@localhost:5434")
-        if "@timescaledb:" in url and not self._is_host_resolvable("timescaledb"):
-            url = url.replace("@timescaledb:5432", "@localhost:5433").replace("@timescaledb:", "@localhost:5433")
+        replacements = {
+            # Regional on port 5432
+            "postgres": ("localhost", "5432"),
+            # Readings on port 5433
+            "timescaledb": ("localhost", "5433"),
+            # Global on port 5434
+            "postgres-global": ("localhost", "5434"),
+        }
+
+        for docker_host, (local_host, local_port) in replacements.items():
+            if f"@{docker_host}:" in url and not self._is_host_resolvable(docker_host):
+                import re   # regular expression handler
+
+                url = re.sub(
+                    rf"@{re.escape(docker_host)}:\d+",
+                    f"@{local_host}:{local_port}",
+                    url,
+                )
+
         return url
 
     @property

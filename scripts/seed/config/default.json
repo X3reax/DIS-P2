@@ -1,0 +1,33 @@
+{
+  "seed": 42,
+  "password": "password123",
+
+  "regional": {
+    "regions": [
+      "SOUTH_EAST_FINLAND",
+      "SOUTH_WEST_FINLAND",
+      "NORTH_FINLAND"
+    ],
+    "participants_per_region": 10,
+    
+    "resources_per_installation": {
+      "min": 0,
+      "max": 4
+    },
+    
+    "demo_names": {
+      "SOUTH_WEST_FINLAND": "Johannes Virtanen",
+      "NORTH_FINLAND": "Olavi Mäkinen",
+      "SOUTH_EAST_FINLAND": "Juhani Korhonen"
+    }
+  },
+
+  "global": {
+    "administrators": 5
+  },
+
+  "readings": {
+    "history_hours": 168,
+    "interval_minutes": 15
+  }
+}

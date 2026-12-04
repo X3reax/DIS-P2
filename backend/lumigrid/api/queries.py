@@ -194,6 +194,7 @@ def compute_participant_dashboard(
     gen_direct_kwh = Decimal("0.0000")
     bat_kwh = Decimal("0.0000")
     market_bought_kwh = Decimal("0.0000")
+    uncovered_kwh = Decimal("0.0000")
 
     has_battery = any(d.device_type == DeviceType.BATTERY for d in devices)
     battery_cap_kwh = sum(
@@ -252,6 +253,9 @@ def compute_participant_dashboard(
             latest_cons_kw = round_energy(l_cons * Decimal("4"))
             latest_surplus_kw = round_energy(l_surplus * Decimal("4"))
 
+            dashboard_ref_time = last_update or datetime.now(timezone.utc)
+            cutoff_24h = dashboard_ref_time - timedelta(hours=24)
+
             for pt in today_series[-12:]:
                 spark_prod.append(pt.production_kw)
                 spark_cons.append(pt.consumption_kw)
@@ -266,7 +270,6 @@ def compute_participant_dashboard(
                             break
 
             # Source of consumption over latest 24h (or latest 96 intervals)
-            cutoff_24h = last_update - timedelta(hours=24)
             for dt in sorted_intervals:
                 if dt < cutoff_24h:
                     continue
@@ -288,32 +291,42 @@ def compute_participant_dashboard(
 
                 gen_direct_kwh += used_gen
                 bat_kwh += used_bat
-                market_bought_kwh += rem_market
+                uncovered_kwh += rem_market
 
-    total_src = gen_direct_kwh + bat_kwh + market_bought_kwh
+    market_bought_kwh = Decimal(db.scalar(
+        select(func.coalesce(func.sum(Trade.kwh), Decimal("0.0000")))
+        .join(Order, Trade.buy_order_id == Order.id)
+        .where(Order.participant_id == participant.id,
+            Order.interval_start >= cutoff_24h,
+            Order.interval_start <= dashboard_ref_time)))
+    unmatched_kwh = max(Decimal("0.0000"), uncovered_kwh - market_bought_kwh)
+
+    total_src = gen_direct_kwh + bat_kwh + market_bought_kwh + unmatched_kwh
     if total_src > Decimal("0.0000"):
         gen_pct = int(round((gen_direct_kwh / total_src) * 100))
         bat_pct = int(round((bat_kwh / total_src) * 100))
-        mkt_pct = max(0, 100 - gen_pct - bat_pct)
+        mkt_pct = int(round((market_bought_kwh / total_src) * 100))
+        unmatched_pct = max(0, 100 - gen_pct - bat_pct - mkt_pct)
     else:
-        gen_pct, bat_pct, mkt_pct = 0, 0, 100
+        gen_pct = bat_pct = mkt_pct = unmatched_pct = 0
 
     bat_pct_gauge = 0
     if has_battery and battery_cap_kwh > Decimal("0.0000"):
         bat_pct_gauge = min(100, int(round((stored_kwh / battery_cap_kwh) * 100)))
 
-    # Earnings today from Wallet + WalletLedger (last 24h from last_update or now)
+    # Trade execution times use wall-clock time, unlike accelerated reading intervals.
     wallet = participant.wallet
     wallet_balance = wallet.balance_eur if wallet else Decimal("0.000000")
-    ref_time = last_update or datetime.now(timezone.utc)
+    ref_time = datetime.now(timezone.utc)
     day_start = ref_time - timedelta(hours=24)
 
     ledger_rows = list(
         db.scalars(
-            select(WalletLedger).where(
-                WalletLedger.participant_id == participant.id,
-                WalletLedger.created_at >= day_start,
-            )
+            select(WalletLedger)
+            .join(Trade, WalletLedger.trade_id == Trade.id)
+            .where(WalletLedger.participant_id == participant.id,
+                    Trade.executed_at >= day_start,
+                    Trade.executed_at <= ref_time)
         ).all()
     )
     sold_today = sum((Decimal(l.amount_eur) for l in ledger_rows if l.amount_eur > 0), Decimal("0.000000"))
@@ -343,9 +356,11 @@ def compute_participant_dashboard(
             generator_direct_kwh=round_energy(gen_direct_kwh),
             battery_kwh=round_energy(bat_kwh),
             market_bought_kwh=round_energy(market_bought_kwh),
+            unmatched_kwh=round_energy(unmatched_kwh),
             generator_pct=gen_pct,
             battery_pct=bat_pct,
             market_pct=mkt_pct,
+            unmatched_pct=unmatched_pct,
         ),
         battery_storage=BatteryStorageStatus(
             has_battery=has_battery,

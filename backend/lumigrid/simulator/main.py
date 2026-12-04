@@ -3,20 +3,19 @@
 import json
 import logging
 import signal
-import sys
 import time
 import uuid
 from datetime import datetime, timezone, timedelta
-from decimal import Decimal
-from typing import Dict, List, Optional
+from typing import List, Optional
 
 from kafka import KafkaProducer
 from sqlalchemy import select
 
-from lumigrid.config import get_settings
-from lumigrid.database import get_db_session
-from lumigrid.models import Device, DeviceType, Installation, MarketParticipant
-from lumigrid.schemas import ReadingEvent
+from backend.lumigrid.config import get_settings
+from backend.lumigrid.database import get_db_session, get_readings_db_session
+from backend.lumigrid.models import Device, Installation, MarketParticipant, Reading
+from backend.lumigrid.schemas import ReadingEvent
+from backend.lumigrid.simulator.profiles import device_reading
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] [simulator]: %(message)s")
 logger = logging.getLogger("simulator")
@@ -39,6 +38,20 @@ def align_to_15_minute_boundary(dt: datetime) -> datetime:
     """Align a datetime to the previous 15-minute boundary."""
     minute = (dt.minute // 15) * 15
     return dt.replace(minute=minute, second=0, microsecond=0)
+
+
+def next_interval_start(now: datetime, latest_interval: Optional[datetime]) -> datetime:
+    """Continue after stored readings without replaying seeded intervals."""
+    current_interval = align_to_15_minute_boundary(now.astimezone(timezone.utc))
+    if latest_interval is None:
+        return current_interval
+
+    if latest_interval.tzinfo is None:
+        latest_interval = latest_interval.replace(tzinfo=timezone.utc)
+    else:
+        latest_interval = latest_interval.astimezone(timezone.utc)
+
+    return max(current_interval, latest_interval + timedelta(minutes=15))
 
 
 def create_kafka_producer(servers: str, max_retries: int = 15) -> KafkaProducer:
@@ -77,89 +90,22 @@ def fetch_active_devices(region_id: str) -> List[Device]:
 
 
 def generate_reading_for_device(device: Device, interval_start: datetime) -> ReadingEvent:
-    """Generate deterministic simulated readings matching the reference scenario."""
-    name_lower = device.name.lower()
-
-    produced = Decimal("0.0000")
-    consumed = Decimal("0.0000")
-    discharged = Decimal("0.0000")
-    stored = None
-
-    # Reference Scenario mappings
-    # Participant A
-    if "meter a" in name_lower:
-        consumed = Decimal("2.0000")
-    elif "solar a" in name_lower or "gen a" in name_lower:
-        produced = Decimal("6.0000")
-
-    # Participant B
-    elif "meter b" in name_lower:
-        consumed = Decimal("1.0000")
-    elif "wind turbine b" in name_lower or "gen b" in name_lower:
-        produced = Decimal("3.0000")
-
-    # Participant C
-    elif "meter c" in name_lower:
-        consumed = Decimal("5.0000")
-
-    # Participant D
-    elif "meter d" in name_lower:
-        consumed = Decimal("2.0000")
-    elif "solar array d" in name_lower or "gen d1" in name_lower:
-        produced = Decimal("3.0000")
-    elif "biomass gen d" in name_lower or "gen d2" in name_lower:
-        produced = Decimal("2.0000")
-
-    # Participant E
-    elif "meter e" in name_lower:
-        consumed = Decimal("1.0000")
-    elif "battery" in name_lower and "e" in name_lower:
-        discharged = Decimal("2.0000")
-        stored = Decimal("10.0000")
-
-    # Participant F
-    elif "meter f" in name_lower:
-        consumed = Decimal("1.0000")
-    elif "gen f" in name_lower:
-        produced = Decimal("3.0000")
-
-    # Participant G
-    elif "meter g" in name_lower:
-        consumed = Decimal("5.0000")
-
-    # Participant H (North Finland)
-    elif "meter h" in name_lower:
-        consumed = Decimal("2.0000")
-    elif "wind turbine h" in name_lower or "gen h" in name_lower:
-        produced = Decimal("5.0000")
-
-    # Defaults based on type if unspecified (time-of-day aware & capped by device limits)
-    else:
-        hour = interval_start.hour
-        if device.device_type == DeviceType.METER:
-            # Realistic household consumption curve (morning/evening peaks)
-            base_kw = Decimal("1.4") if 7 <= hour <= 22 else Decimal("0.7")
-            consumed = (base_kw * Decimal("0.25")).quantize(Decimal("0.0001"))
-        elif device.device_type == DeviceType.GENERATOR:
-            # Solar-like daytime curve or steady wind
-            if 6 <= hour <= 20:
-                factor = Decimal("0.70") if 10 <= hour <= 15 else Decimal("0.35")
-            else:
-                factor = Decimal("0.15")
-            max_kwh = (
-                (device.production_max_kw * Decimal("0.25"))
-                if device.production_max_kw is not None and device.production_max_kw > 0
-                else Decimal("2.5000")
-            )
-            produced = min(max_kwh, (max_kwh * factor).quantize(Decimal("0.0001")))
-        elif device.device_type == DeviceType.BATTERY:
-            cap = (
-                device.capacity_max_kwh
-                if device.capacity_max_kwh is not None and device.capacity_max_kwh > 0
-                else Decimal("10.0000")
-            )
-            discharged = min(Decimal("1.0000"), (cap * Decimal("0.15")).quantize(Decimal("0.0001")))
-            stored = (cap * Decimal("0.75")).quantize(Decimal("0.0001"))
+    """Generate a smooth, deterministic reading (same model as the Readings seed)."""
+    settings = get_settings()
+    values = device_reading(
+        device.device_type,
+        device.id,
+        interval_start,
+        seed=settings.simulation_seed,
+        interval_minutes=15,
+        energy_source=device.energy_source,
+        production_max_kw=device.production_max_kw,
+        capacity_max_kwh=device.capacity_max_kwh,
+    )
+    produced = values["produced_kwh"]
+    consumed = values["consumed_kwh"]
+    discharged = values["discharged_kwh"]
+    stored = values["stored_energy_kwh"]
 
     return ReadingEvent(
         event_id=uuid.uuid4(),
@@ -180,57 +126,80 @@ def run_simulator(
     """Run the smart meter simulator loop."""
     settings = get_settings()
     topic = settings.kafka_topic_readings
-    logger.info("Starting simulator for region: %s (Topic: %s)", settings.region_id, topic)
+    mode = settings.simulation_mode.upper()
+    logger.info("Starting simulator for region: %s (Topic: %s, Mode: %s)", settings.region_id, topic, mode)
 
     producer = create_kafka_producer(settings.effective_kafka_servers)
 
-    current_interval = start_time or align_to_15_minute_boundary(datetime.now(timezone.utc))
+    if start_time is not None:
+        current_interval = start_time
+    else:
+        with get_readings_db_session() as session:
+            latest_interval = session.scalar(
+                select(Reading.interval_start)
+                .order_by(Reading.interval_start.desc())
+                .limit(1)
+            )
+        current_interval = next_interval_start(datetime.now(timezone.utc), latest_interval)
 
     interval_count = 0
-    while RUNNING:
-        devices = fetch_active_devices(settings.region_id)
-        if not devices:
-            logger.warning("No active devices found for region %s. Sleeping 5s...", settings.region_id)
-            time.sleep(5)
-            continue
 
-        events_sent = 0
-        for dev in devices:
-            event = generate_reading_for_device(dev, current_interval)
-            payload = event.model_dump(mode="json")
-            producer.send(topic, key=str(dev.id).encode("utf-8"), value=payload)
-            events_sent += 1
+    try:
+        while RUNNING:
 
-        producer.flush()
-        interval_count += 1
-        logger.info(
-            "Published %d device readings for interval %s to topic %s (Cycle #%d)",
-            events_sent,
-            current_interval.isoformat(),
-            topic,
-            interval_count,
-        )
+            # In real-time mode, publish only after the interval has ended.
+            # DEMO publish immediately and use accelerated timing.
+            if mode != "DEMO" and not single_interval:
+                interval_end = current_interval + timedelta(minutes=15)
 
-        if single_interval:
-            break
+                while RUNNING and datetime.now(timezone.utc) < interval_end:
+                    time.sleep(1)
 
-        # Advance simulated interval
-        current_interval += timedelta(minutes=15)
+                if not RUNNING:
+                    break
 
-        # Sleep policy
-        if settings.simulation_mode.upper() == "DEMO":
-            sleep_duration = settings.demo_interval_seconds
-        else:
-            sleep_duration = 15 * 60
+            devices = fetch_active_devices(settings.region_id)
+            if not devices:
+                logger.warning("No active devices found for region %s. Sleeping 5s...", settings.region_id)
+                time.sleep(5)
+                continue
 
-        logger.debug("Sleeping for %d seconds before next interval...", sleep_duration)
-        for _ in range(int(sleep_duration)):
-            if not RUNNING:
+            events_sent = 0
+            for dev in devices:
+                event = generate_reading_for_device(dev, current_interval)
+                payload = event.model_dump(mode="json")
+                producer.send(topic, key=str(dev.id).encode("utf-8"), value=payload)
+                events_sent += 1
+
+            producer.flush()
+            interval_count += 1
+            logger.info(
+                "Published %d device readings for interval %s to topic %s (Cycle #%d)",
+                events_sent,
+                current_interval.isoformat(),
+                topic,
+                interval_count,
+            )
+
+            if single_interval:
                 break
-            time.sleep(1)
 
-    producer.close()
-    logger.info("Simulator terminated.")
+            # Advance to the next 15-minute interval.
+            current_interval += timedelta(minutes=15)
+
+            # DEMO uses accelerated simulation.
+            # Normal mode waits for the next interval boundary in the loop.
+            if mode == "DEMO":
+                sleep_duration = settings.demo_interval_seconds
+                logger.debug("Sleeping for %d seconds before next interval...", sleep_duration)
+                for _ in range(int(sleep_duration)):
+                    if not RUNNING:
+                        break
+                    time.sleep(1)
+
+    finally:
+        producer.close()
+        logger.info("Simulator terminated.")
 
 
 if __name__ == "__main__":

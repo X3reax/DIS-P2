@@ -41,7 +41,7 @@ from lumigrid.schemas import (
     AdminActionUpdateRequest,
     AdminLevelUpdateRequest,
     AdminOverviewSchema,
-    AdminUserCreateRequest,
+    AdminCreateRequest,
     AdminUserViewSchema,
     AuditLogSchema,
     DeviceCreateRequest,
@@ -732,72 +732,56 @@ async def admin_list_users(
     return result
 
 
-@app.post("/api/v1/admin/users", response_model=AdminUserViewSchema, status_code=status.HTTP_201_CREATED)
-async def admin_create_user(
-    payload: AdminUserCreateRequest,
-    actor: TokenPayload = Depends(require_admin(1)),
-    db: Session = Depends(get_global_db),
-    router: BackendRouter = Depends(get_backend_router),
-):
-    """Create a Market Participant or Administrator (requires CREATE_USER privilege)."""
-    action_def = _check_admin_action_permission(db, actor, "CREATE_USER")
+@app.post("/api/v1/admin/administrators", response_model=AdminUserViewSchema, status_code=status.HTTP_201_CREATED)
+def admin_create_administrator(payload: AdminCreateRequest, actor: TokenPayload = Depends(require_admin(1)), db: Session = Depends(get_global_db)):
+    """Create a new Administrator (requires CREATE_ADMIN privilege)."""
 
+    action_def = _check_admin_action_permission(db, actor, "CREATE_ADMIN")
     email_norm = payload.email.strip().lower()
+
     if db.scalar(select(User).where(User.email == email_norm)):
         raise HTTPException(status_code=409, detail="Email already registered")
 
-    if payload.role == UserRole.MARKET_PARTICIPANT:
-        if not payload.region_id or payload.region_id not in VALID_REGIONS:
-            raise HTTPException(status_code=400, detail="Valid region_id is required for MARKET_PARTICIPANT")
-    else:
-        if payload.admin_level is None:
-            raise HTTPException(status_code=400, detail="admin_level is required for ADMINISTRATOR")
-        if actor.admin_level is not None and actor.admin_level < 5 and payload.admin_level >= actor.admin_level:
-            raise HTTPException(status_code=403, detail="Cannot create an Administrator at or above your own level")
+    # Administrators cannot create an account at or above their own level,
+    # except for a level-5 administrator.
+    if actor.admin_level is None:
+        raise HTTPException(status_code=403, detail="Missing administrator level")
 
-    uid = uuid.uuid4()
+    if actor.admin_level < 5 and payload.admin_level >= actor.admin_level:
+        raise HTTPException(status_code=403, detail="Cannot create an Administrator at or above your own level",
+        )
+
+    admin_id = uuid.uuid4()
+
     user = User(
-        id=uid,
+        id=admin_id,
         legal_full_name=payload.legal_full_name.strip(),
         email=email_norm,
         password_hash=hash_password(payload.password),
-        role=payload.role,
-        region_id=payload.region_id if payload.role == UserRole.MARKET_PARTICIPANT else None,
+        role=UserRole.ADMINISTRATOR,
+        region_id=None,
     )
-    if payload.role == UserRole.ADMINISTRATOR:
-        user.administrator = Administrator(id=uid, admin_level=payload.admin_level)
+
+    administrator = Administrator(
+        id=admin_id,
+        admin_level=payload.admin_level,
+    )
 
     db.add(user)
+    db.add(administrator)
     db.commit()
     db.refresh(user)
-
-    if payload.role == UserRole.MARKET_PARTICIPANT and payload.region_id:
-        try:
-            await router.request_region(
-                payload.region_id,
-                "POST",
-                "/v1/participants",
-                json_body={
-                    "id": str(uid),
-                    "name": user.legal_full_name,
-                    "email": user.email,
-                    "region_id": payload.region_id,
-                    "initial_balance_eur": str(payload.initial_balance_eur),
-                },
-            )
-        except HTTPException:
-            db.delete(user)
-            db.commit()
-            raise
 
     _record_audit_log(
         db,
         admin_id=actor.user_id,
         action_def=action_def,
-        reason=f"Created {payload.role.value} account for {user.email}",
-        target_user_id=uid,
-        target_region_id=user.region_id,
-        details={"role": payload.role.value, "admin_level": payload.admin_level},
+        reason=f"Created Administrator account for {user.email}",
+        target_user_id=admin_id,
+        details={
+            "role": UserRole.ADMINISTRATOR.value,
+            "admin_level": payload.admin_level,
+        },
     )
 
     return AdminUserViewSchema(
@@ -805,12 +789,8 @@ async def admin_create_user(
         legal_full_name=user.legal_full_name,
         email=user.email,
         role=user.role,
-        region_id=user.region_id,
-        admin_level=payload.admin_level if payload.role == UserRole.ADMINISTRATOR else None,
-        buy_enabled=True if payload.role == UserRole.MARKET_PARTICIPANT else None,
-        sell_enabled=True if payload.role == UserRole.MARKET_PARTICIPANT else None,
-        device_count=1 if payload.role == UserRole.MARKET_PARTICIPANT else 0,
-        participant_version=1 if payload.role == UserRole.MARKET_PARTICIPANT else None,
+        region_id=None,
+        admin_level=administrator.admin_level,
         user_version=user.version,
         created_at=user.created_at,
     )
@@ -828,8 +808,17 @@ async def admin_update_participant_permissions(
     if payload.sell_enabled is None and payload.buy_enabled is None:
         raise HTTPException(status_code=400, detail="Must specify buy_enabled and/or sell_enabled")
 
-    action_name = "TOGGLE_SELL_ENABLED" if payload.sell_enabled is not None else "TOGGLE_BUY_ENABLED"
-    action_def = _check_admin_action_permission(db, actor, action_name)
+    action_defs = []
+
+    if payload.buy_enabled is not None:
+        action_defs.append(
+            _check_admin_action_permission(db, actor, "TOGGLE_BUY_ENABLED")
+        )
+
+    if payload.sell_enabled is not None:
+        action_defs.append(
+            _check_admin_action_permission(db, actor, "TOGGLE_SELL_ENABLED")
+        )
 
     target_user = db.get(User, participant_id)
     if not target_user or target_user.role != UserRole.MARKET_PARTICIPANT or not target_user.region_id:
@@ -847,19 +836,20 @@ async def admin_update_participant_permissions(
         },
     )
 
-    _record_audit_log(
-        db,
-        admin_id=actor.user_id,
-        action_def=action_def,
-        reason=payload.reason,
-        target_user_id=participant_id,
-        target_region_id=target_user.region_id,
-        details={
-            "buy_enabled": updated.get("buy_enabled"),
-            "sell_enabled": updated.get("sell_enabled"),
-            "version": updated.get("version"),
-        },
-    )
+    for action_def in action_defs:
+        _record_audit_log(
+            db,
+            admin_id=actor.user_id,
+            action_def=action_def,
+            reason=payload.reason,
+            target_user_id=participant_id,
+            target_region_id=target_user.region_id,
+            details={
+                "buy_enabled": updated.get("buy_enabled"),
+                "sell_enabled": updated.get("sell_enabled"),
+                "version": updated.get("version"),
+            },
+        )
     return updated
 
 

@@ -168,6 +168,39 @@ def test_dashboard_summary_and_anonymized_trades(regional_client):
     assert "buy_order_id" not in items[0]
 
 
+def test_dashboard_earnings_use_wall_clock_with_future_readings(regional_client):
+    client, ids = regional_client
+    future_interval = datetime.now(timezone.utc) + timedelta(days=5)
+    future_interval = future_interval.replace(
+        minute=(future_interval.minute // 15) * 15,
+        second=0,
+        microsecond=0,
+    )
+
+    readings_generator = app.dependency_overrides[get_readings_db]()
+    readings_db = next(readings_generator)
+    try:
+        readings_db.add_all([
+            Reading(
+                device_id=ids["meter1"],
+                interval_start=future_interval,
+                consumed_kwh=Decimal("0.5000"),
+            ),
+            Reading(
+                device_id=ids["gen1"],
+                interval_start=future_interval,
+                produced_kwh=Decimal("1.5000"),
+            ),
+        ])
+        readings_db.commit()
+    finally:
+        readings_generator.close()
+
+    dash = client.get(f"/v1/participants/{ids['p1']}/dashboard")
+    assert dash.status_code == 200
+    assert Decimal(dash.json()["earnings_today"]["sold_eur"]) == Decimal("0.480000")
+
+
 def test_gdpr_anonymization_preserves_financial_history(regional_client):
     client, ids = regional_client
     p1 = ids["p1"]

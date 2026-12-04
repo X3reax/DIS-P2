@@ -47,6 +47,7 @@ class EnergySource(str, enum.Enum):
     WIND_TURBINE = "WIND_TURBINE"
     HYDRO_DAM = "HYDRO_DAM"
     NUCLEAR_PLANT = "NUCLEAR_PLANT"
+    OTHER = "OTHER"
 
 
 class OrderSide(str, enum.Enum):
