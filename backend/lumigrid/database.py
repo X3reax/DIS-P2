@@ -1,5 +1,6 @@
 """Database engines, session factories, and initialization utilities."""
 
+import re
 import logging
 from contextlib import contextmanager
 from typing import Generator
@@ -14,6 +15,27 @@ logger = logging.getLogger(__name__)
 settings = get_settings()
 
 
+_HOSTS_RE = re.compile(r"^(?P<prefix>[\w+]+://(?:[^@/]*@)?)(?P<hosts>[^/?]+)(?P<rest>.*)$")
+
+
+def split_multi_host_url(url: str, readonly: bool = False) -> tuple[str, dict]:
+    """postgresql+psycopg://u:p@primary:5432,standby:5432/db -> (single-host URL, connect_args)."""
+    match = _HOSTS_RE.match(url)
+    if not match or "," not in match.group("hosts"):
+        return url, {}
+    hosts, ports = [], []
+    for item in match.group("hosts").split(","):
+        host, _, port = item.partition(":")
+        hosts.append(host)
+        ports.append(port or "5432")
+    single_url = f"{match.group('prefix')}{hosts[0]}:{ports[0]}{match.group('rest')}"
+    return single_url, {
+        "host": ",".join(hosts),
+        "port": ",".join(ports),
+        "target_session_attrs": "any" if readonly else "read-write",
+    }
+
+
 def build_engine(url: str, readonly: bool = False) -> Engine:
     """Create a SQLAlchemy engine, safely handling SQLite vs PostgreSQL options."""
     is_sqlite = url.startswith("sqlite")
@@ -21,6 +43,10 @@ def build_engine(url: str, readonly: bool = False) -> Engine:
     if is_sqlite:
         kwargs["connect_args"] = {"check_same_thread": False}
     else:
+        url, connect_args = split_multi_host_url(url, readonly)
+        if connect_args:
+            kwargs["connect_args"] = connect_args
+        
         kwargs["pool_size"] = 20
         kwargs["max_overflow"] = 10
         if readonly:

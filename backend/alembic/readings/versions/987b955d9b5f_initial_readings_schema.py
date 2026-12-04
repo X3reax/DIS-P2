@@ -49,10 +49,21 @@ def upgrade() -> None:
         SELECT create_hypertable(
             'readings',
             'interval_start',
-            chunk_time_interval => INTERVAL '7 days',
+            chunk_time_interval => INTERVAL '1 day',
             if_not_exists => TRUE,
             create_default_indexes => FALSE
         )
+        """
+    )
+    op.execute(
+        """
+        DO $$
+        BEGIN
+            PERFORM add_dimension('readings', by_hash('device_id', 4), if_not_exists => TRUE);
+        EXCEPTION WHEN undefined_function THEN
+            PERFORM add_dimension('readings', 'device_id', number_partitions => 4, if_not_exists => TRUE);
+        END
+        $$;
         """
     )
 

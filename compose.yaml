@@ -66,6 +66,8 @@ services:
     environment:
       PGDATA: /var/lib/postgresql/data
       POSTGRES_REPLICATION_PASSWORD: ${POSTGRES_REPLICATION_PASSWORD:-replication_secret}
+      PRIMARY_HOST: postgres
+      STANDBY_NAME: analysis_replica
     volumes:
       - postgres_standby_data:/var/lib/postgresql/data
       - ./docker/postgres/standby/start-standby.sh:/usr/local/bin/start-standby.sh:ro
@@ -222,8 +224,8 @@ services:
     command: uvicorn lumigrid.api.regional_app:app --host 0.0.0.0 --port 8000
     environment:
       REGION_ID: ${REGION_ID:-SOUTH_WEST_FINLAND}
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-lumigrid}:${POSTGRES_PASSWORD:-lumigrid_secret}@postgres:5432/${POSTGRES_DB:-lumigrid_market}
-      TIMESCALE_URL: postgresql+psycopg://${TIMESCALE_USER:-lumigrid}:${TIMESCALE_PASSWORD:-lumigrid_secret}@timescaledb:5432/${TIMESCALE_DB:-lumigrid_readings}
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-lumigrid}:${POSTGRES_PASSWORD:-lumigrid_secret}@postgres:5432,postgres-standby:5432/${POSTGRES_DB:-lumigrid_market}
+      TIMESCALE_URL: postgresql+psycopg://${TIMESCALE_USER:-lumigrid}:${TIMESCALE_PASSWORD:-lumigrid_secret}@timescaledb:5432,timescaledb-replica:5432/${TIMESCALE_DB:-lumigrid_readings}
       API_PORT: 8000
     ports:
       - "8001:8000"

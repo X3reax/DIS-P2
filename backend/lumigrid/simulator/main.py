@@ -126,7 +126,8 @@ def run_simulator(
     """Run the smart meter simulator loop."""
     settings = get_settings()
     topic = settings.kafka_topic_readings
-    logger.info("Starting simulator for region: %s (Topic: %s)", settings.region_id, topic)
+    mode = settings.simulation_mode.upper()
+    logger.info("Starting simulator for region: %s (Topic: %s, Mode: %s)", settings.region_id, topic, mode)
 
     producer = create_kafka_producer(settings.effective_kafka_servers)
 
@@ -142,50 +143,63 @@ def run_simulator(
         current_interval = next_interval_start(datetime.now(timezone.utc), latest_interval)
 
     interval_count = 0
-    while RUNNING:
-        devices = fetch_active_devices(settings.region_id)
-        if not devices:
-            logger.warning("No active devices found for region %s. Sleeping 5s...", settings.region_id)
-            time.sleep(5)
-            continue
 
-        events_sent = 0
-        for dev in devices:
-            event = generate_reading_for_device(dev, current_interval)
-            payload = event.model_dump(mode="json")
-            producer.send(topic, key=str(dev.id).encode("utf-8"), value=payload)
-            events_sent += 1
+    try:
+        while RUNNING:
 
-        producer.flush()
-        interval_count += 1
-        logger.info(
-            "Published %d device readings for interval %s to topic %s (Cycle #%d)",
-            events_sent,
-            current_interval.isoformat(),
-            topic,
-            interval_count,
-        )
+            # In real-time mode, publish only after the interval has ended.
+            # DEMO and FAST modes publish immediately and use accelerated timing.
+            if mode != "DEMO" and not single_interval:
+                interval_end = current_interval + timedelta(minutes=15)
 
-        if single_interval:
-            break
+                while RUNNING and datetime.now(timezone.utc) < interval_end:
+                    time.sleep(1)
 
-        # Advance simulated interval
-        current_interval += timedelta(minutes=15)
+                if not RUNNING:
+                    break
 
-        # Sleep policy
-        if settings.simulation_mode.upper() == "DEMO":
-            sleep_duration = settings.demo_interval_seconds
-        else:
-            sleep_duration = 15 * 60
+            devices = fetch_active_devices(settings.region_id)
+            if not devices:
+                logger.warning("No active devices found for region %s. Sleeping 5s...", settings.region_id)
+                time.sleep(5)
+                continue
 
-        logger.debug("Sleeping for %d seconds before next interval...", sleep_duration)
-        for _ in range(int(sleep_duration)):
-            if not RUNNING:
+            events_sent = 0
+            for dev in devices:
+                event = generate_reading_for_device(dev, current_interval)
+                payload = event.model_dump(mode="json")
+                producer.send(topic, key=str(dev.id).encode("utf-8"), value=payload)
+                events_sent += 1
+
+            producer.flush()
+            interval_count += 1
+            logger.info(
+                "Published %d device readings for interval %s to topic %s (Cycle #%d)",
+                events_sent,
+                current_interval.isoformat(),
+                topic,
+                interval_count,
+            )
+
+            if single_interval:
                 break
-            time.sleep(1)
 
-    producer.close()
-    logger.info("Simulator terminated.")
+            # Advance to the next 15-minute interval.
+            current_interval += timedelta(minutes=15)
+
+            # DEMO and FAST use accelerated simulation.
+            # Normal mode waits for the next interval boundary in the loop.
+            if mode == "DEMO":
+                sleep_duration = settings.demo_interval_seconds
+                logger.debug("Sleeping for %d seconds before next interval...", sleep_duration)
+                for _ in range(int(sleep_duration)):
+                    if not RUNNING:
+                        break
+                    time.sleep(1)
+
+    finally:
+        producer.close()
+        logger.info("Simulator terminated.")
 
 
 if __name__ == "__main__":

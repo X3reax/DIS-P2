@@ -76,6 +76,7 @@ class Settings(BaseSettings):
     simulation_mode: str = Field(default="DEMO", alias="SIMULATION_MODE")
     demo_interval_seconds: int = Field(default=5, alias="DEMO_INTERVAL_SECONDS")
     interval_timeout_seconds: int = Field(default=10, alias="INTERVAL_TIMEOUT_SECONDS")
+    
     # Must equal "seed" in scripts/seed/config/default.json so live readings continue the seeded history
     simulation_seed: int = Field(default=42, alias="SIMULATION_SEED")
 
