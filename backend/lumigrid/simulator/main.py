@@ -148,7 +148,7 @@ def run_simulator(
         while RUNNING:
 
             # In real-time mode, publish only after the interval has ended.
-            # DEMO and FAST modes publish immediately and use accelerated timing.
+            # DEMO publish immediately and use accelerated timing.
             if mode != "DEMO" and not single_interval:
                 interval_end = current_interval + timedelta(minutes=15)
 
@@ -187,7 +187,7 @@ def run_simulator(
             # Advance to the next 15-minute interval.
             current_interval += timedelta(minutes=15)
 
-            # DEMO and FAST use accelerated simulation.
+            # DEMO uses accelerated simulation.
             # Normal mode waits for the next interval boundary in the loop.
             if mode == "DEMO":
                 sleep_duration = settings.demo_interval_seconds
