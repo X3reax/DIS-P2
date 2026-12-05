@@ -21,6 +21,20 @@ participants, administrators, and regions. It combines:
 - Docker Compose;
 - an available local port `8000`.
 
+## Local development setup
+
+Use Python 3.14.2 for the validated local environment. Docker and Docker Compose
+are required to run the platform services and test dependencies.
+
+```bash
+python -m pip install -r requirements.txt
+python -m pip install -r requirements-dev.txt
+```
+
+Tests must use dedicated `lumigrid_test_*` databases only; never point tests at
+the demo databases. `poppler-utils` is optional and only needed to extract text
+from the design PDF for documentation work; the platform does not use it.
+
 ### Start a single region
 
 ```bash
@@ -136,6 +150,11 @@ automatic failover is not configured.
 
 The deterministic seed creates 0/1/2/3/4 resources per participant as follows:
 South-East 1/1/3/2/3, South-West 2/1/3/4/0, North 1/2/1/3/3.
+
+## Known simplifications
+
+- **Replication:** PostgreSQL streaming replication is asynchronous for all tables. The design asks for synchronous (eager) replication on some tables. The prototype does not configure `synchronous_standby_names`. Justification: prototype scope; analytics reads tolerate seconds of lag; it trades consistency for simplicity and availability in a single-machine demo.
+- **Database separation:** the market PostgreSQL per region is a single database, not separate databases for participants, installations/devices and orders/trades. Justification: prototype scope; logical separation is kept at schema/table level.
 
 ## Tests
 
