@@ -4,19 +4,13 @@ import httpx
 import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
-from sqlalchemy import create_engine
-from sqlalchemy.orm import sessionmaker
-from sqlalchemy.pool import StaticPool
 
-import lumigrid.database as db_mod
 from lumigrid.api import analysis_app, global_app, regional_app
 from lumigrid.api.analysis_app import AnalysisSessionProvider, get_analysis_provider
 from lumigrid.api.global_app import BackendRouter, get_backend_router
 from lumigrid.config import get_settings
 from lumigrid.database import get_db, get_global_db, get_readings_db
-from lumigrid.models import Base, GlobalBase, ReadingsBase
-from scripts.seed_database import seed_database
-from scripts.seed_global_db import seed_global_database
+from fixtures.scenario import test_databases
 
 REGIONS = ["SOUTH_WEST_FINLAND", "NORTH_FINLAND", "SOUTH_EAST_FINLAND"]
 
@@ -45,50 +39,24 @@ def _make_regional_asgi_app(m_factory, r_factory, region_id: str) -> FastAPI:
 
 
 @pytest.fixture(scope="module")
-def mockup_client():
+def mockup_client(test_databases):
     get_settings.cache_clear()
-
-    g_eng = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-    GlobalBase.metadata.create_all(bind=g_eng)
-    g_factory = sessionmaker(autocommit=False, autoflush=False, bind=g_eng)
-
-    m_factories = {}
-    r_factories = {}
-    for reg in REGIONS:
-        m_eng = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-        r_eng = create_engine("sqlite://", connect_args={"check_same_thread": False}, poolclass=StaticPool)
-        Base.metadata.create_all(bind=m_eng)
-        ReadingsBase.metadata.create_all(bind=r_eng)
-        m_factories[reg] = sessionmaker(autocommit=False, autoflush=False, bind=m_eng)
-        r_factories[reg] = sessionmaker(autocommit=False, autoflush=False, bind=r_eng)
-
-    orig_ge, orig_gl = db_mod.global_engine, db_mod.GlobalSessionLocal
-    orig_me, orig_ml = db_mod.market_engine, db_mod.SessionLocal
-    orig_re, orig_rl = db_mod.readings_engine, db_mod.ReadingsSessionLocal
-    try:
-        db_mod.global_engine = g_eng
-        db_mod.GlobalSessionLocal = g_factory
-        seed_global_database(reset=True)
-
-        for reg in REGIONS:
-            db_mod.SessionLocal = m_factories[reg]
-            db_mod.ReadingsSessionLocal = r_factories[reg]
-            db_mod.market_engine = m_factories[reg].kw["bind"]
-            db_mod.readings_engine = r_factories[reg].kw["bind"]
-            seed_database(reset=True, region_id=reg, with_history=True, history_hours=4)
-    finally:
-        db_mod.global_engine, db_mod.GlobalSessionLocal = orig_ge, orig_gl
-        db_mod.market_engine, db_mod.SessionLocal = orig_me, orig_ml
-        db_mod.readings_engine, db_mod.ReadingsSessionLocal = orig_re, orig_rl
+    test_databases.reset(seed_history=True)
 
     provider = AnalysisSessionProvider()
-    provider._db_factories = m_factories
-    provider._ts_factories = r_factories
+    provider._db_factories = test_databases.market_factories
+    provider._ts_factories = test_databases.readings_factories
     provider._initialized = True
     analysis_app.app.dependency_overrides[get_analysis_provider] = lambda: provider
 
     region_transports = {
-        reg: httpx.ASGITransport(app=_make_regional_asgi_app(m_factories[reg], r_factories[reg], reg))
+        reg: httpx.ASGITransport(
+            app=_make_regional_asgi_app(
+                test_databases.market_factories[reg],
+                test_databases.readings_factories[reg],
+                reg,
+            )
+        )
         for reg in REGIONS
     }
     router = BackendRouter(
@@ -99,7 +67,7 @@ def mockup_client():
     )
 
     def _override_global_db():
-        s = g_factory()
+        s = test_databases.global_factory()
         try:
             yield s
         finally:
@@ -108,11 +76,12 @@ def mockup_client():
     global_app.app.dependency_overrides[get_global_db] = _override_global_db
     global_app.app.dependency_overrides[get_backend_router] = lambda: router
 
-    with TestClient(global_app.app) as client:
-        yield client
-
-    global_app.app.dependency_overrides.clear()
-    analysis_app.app.dependency_overrides.clear()
+    try:
+        with TestClient(global_app.app) as client:
+            yield client
+    finally:
+        global_app.app.dependency_overrides.clear()
+        analysis_app.app.dependency_overrides.clear()
 
 
 def test_frontend_static_assets_served(mockup_client):

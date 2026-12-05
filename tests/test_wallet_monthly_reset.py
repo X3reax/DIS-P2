@@ -179,10 +179,14 @@ def test_interval_manager_resets_wallet_on_month_boundary(wallet_db):
         assert wb.balance_eur == Decimal("-0.400000")
 
 
-def test_regional_api_wallet_and_resets_endpoints(wallet_db):
+def test_regional_api_wallet_and_resets_endpoints(wallet_db, monkeypatch):
     MSession, RSession = wallet_db
     p_id = uuid.uuid4()
     nov_start = datetime(2026, 11, 1, 0, 0, tzinfo=timezone.utc)
+    monkeypatch.setattr(
+        "lumigrid.trading.wallet_reset.utc_now",
+        lambda: datetime(2026, 11, 15, 12, 0, tzinfo=timezone.utc),
+    )
 
     with MSession() as s:
         p = MarketParticipant(id=p_id, name="API Buyer", region_id="SOUTH_WEST_FINLAND")
