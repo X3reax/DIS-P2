@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Generic physical standby for PostgreSQL / TimescaleDB (streaming replication).
-#   * failover standby  -> STANDBY_NAME=failover_standby   (synchronous when the primary lists it)
+#   * global standby    -> STANDBY_NAME=failover_standby   (name does not enable automatic failover)
 #   * Analysis replica  -> STANDBY_NAME=analysis_replica   (always asynchronous, read-only)
 set -euo pipefail
 
