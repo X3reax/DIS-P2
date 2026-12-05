@@ -1,4 +1,9 @@
-alembic
-fastapi
-pytest
-kafka-python
+alembic==1.20.1
+fastapi==0.165.2
+httpx==0.28.1
+kafka-python==3.0.13
+psycopg[binary]==3.3.9
+pydantic==2.14.4
+pydantic-settings==2.16.4
+SQLAlchemy==2.1.10
+uvicorn==0.55.0
