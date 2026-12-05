@@ -8,9 +8,10 @@ import time
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
-from typing import Dict, Optional, Tuple
+from typing import Any, Dict, List, Optional, Tuple
 
 from kafka import KafkaConsumer
+from kafka.serializer import Deserializer
 from sqlalchemy import select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.orm import Session
@@ -24,6 +25,13 @@ logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] [con
 logger = logging.getLogger("consumer")
 
 RUNNING = True
+
+
+class ReadingEventDeserializer(Deserializer):
+    """Deserialize reading-event JSON from UTF-8 bytes."""
+
+    def deserialize(self, topic: str, headers: List[Tuple[str, bytes]], data: bytes) -> Any:
+        return json.loads(data.decode("utf-8"))
 
 
 def signal_handler(sig, frame):
@@ -134,7 +142,7 @@ def create_kafka_consumer(topic: str, servers: str, max_retries: int = 15) -> Ka
                 group_id=f"reading_consumer_{topic}",
                 enable_auto_commit=False,
                 auto_offset_reset="earliest",
-                value_deserializer=lambda m: json.loads(m.decode("utf-8")),
+                value_deserializer=ReadingEventDeserializer(),
                 consumer_timeout_ms=1000,
             )
             logger.info("Kafka consumer connected to %s (Topic: %s)", servers, topic)

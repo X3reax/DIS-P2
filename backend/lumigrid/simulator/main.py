@@ -6,9 +6,10 @@ import signal
 import time
 import uuid
 from datetime import datetime, timezone, timedelta
-from typing import List, Optional
+from typing import Any, List, Optional, Tuple
 
 from kafka import KafkaProducer
+from kafka.serializer import Serializer
 from sqlalchemy import select
 
 from backend.lumigrid.config import get_settings
@@ -22,6 +23,13 @@ logger = logging.getLogger("simulator")
 
 # Global stop flag for clean shutdown
 RUNNING = True
+
+
+class ReadingEventSerializer(Serializer):
+    """Serialize reading events as UTF-8 JSON."""
+
+    def serialize(self, topic: str, headers: List[Tuple[str, bytes]], data: Any) -> bytes:
+        return json.dumps(data).encode("utf-8")
 
 
 def signal_handler(sig, frame):
@@ -60,7 +68,7 @@ def create_kafka_producer(servers: str, max_retries: int = 15) -> KafkaProducer:
         try:
             producer = KafkaProducer(
                 bootstrap_servers=servers.split(","),
-                value_serializer=lambda v: json.dumps(v).encode("utf-8"),
+                value_serializer=ReadingEventSerializer(),
                 acks="all",
                 retries=3,
                 request_timeout_ms=10000,

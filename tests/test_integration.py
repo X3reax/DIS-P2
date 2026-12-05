@@ -7,6 +7,7 @@ from datetime import datetime, timedelta, timezone
 from decimal import Decimal
 import pytest
 from kafka import KafkaProducer
+from kafka.serializer import Serializer
 from sqlalchemy import select
 
 from lumigrid.config import get_settings
@@ -44,6 +45,11 @@ from fixtures.scenario import (
 )
 
 
+class IntegrationEventSerializer(Serializer):
+    def serialize(self, topic: str, headers: list[tuple[str, bytes]], data: object) -> bytes:
+        return json.dumps(data).encode("utf-8")
+
+
 @pytest.fixture
 def clean_environment(test_databases):
     """Reset and re-seed clean database state."""
@@ -59,7 +65,7 @@ def test_kafka_ingestion_reaches_timescaledb(clean_environment, isolated_kafka_t
 
     producer = KafkaProducer(
         bootstrap_servers=settings.effective_kafka_servers.split(","),
-        value_serializer=lambda v: json.dumps(v).encode("utf-8"),
+        value_serializer=IntegrationEventSerializer(),
     )
 
     event = ReadingEvent(
