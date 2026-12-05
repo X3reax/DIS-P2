@@ -25,7 +25,7 @@ export async function renderDashboardView(container) {
       : "No readings";
 
     const topUpdateEl = document.getElementById("header-last-update");
-    if (topUpdateEl) topUpdateEl.textContent = `Last update: ${lastStr}`;
+    if (topUpdateEl) topUpdateEl.textContent = `Simulated interval: ${lastStr}`;
 
     const src = d.consumption_sources;
     const bat = d.battery_storage;
