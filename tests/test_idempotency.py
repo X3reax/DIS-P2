@@ -25,6 +25,14 @@ from lumigrid.models import (
 from lumigrid.schemas import ReadingEvent
 from lumigrid.trading.interval_manager import IntervalManager
 from lumigrid.trading.order_generator import ProposedOrder, persist_generated_orders
+from fixtures.scenario import (
+    GEN_A_ID,
+    GEN_B_ID,
+    METER_A_ID,
+    METER_B_ID,
+    METER_C_ID,
+    test_databases,
+)
 
 
 @pytest.fixture
@@ -146,18 +154,14 @@ def test_completed_interval_not_reprocessed(clean_db):
     assert result["status"] == "skipped"
 
 
-def test_stale_processing_recovery(clean_db):
+def test_stale_processing_recovery(clean_db, test_databases):
     """An interval stuck in PROCESSING from a crashed instance is recovered and processed."""
+    test_databases.reset()
     interval = datetime(2026, 11, 21, 12, 0, tzinfo=timezone.utc)
     region = "SOUTH_WEST_FINLAND"
 
     # Setup participants and devices for A, B, C
-    from scripts.seed_database import build_seed_data
     with get_db_session() as session:
-        participants = build_seed_data(region)
-        for p in participants:
-            session.add(p)
-
         # Insert a crashed IntervalRun started 2 minutes ago
         crashed_run = IntervalRun(
             region_id=region,
@@ -169,7 +173,6 @@ def test_stale_processing_recovery(clean_db):
         session.commit()
 
     # Insert readings for A, B, C
-    from scripts.seed_database import METER_A_ID, GEN_A_ID, METER_B_ID, GEN_B_ID, METER_C_ID
     with get_readings_db_session() as session:
         readings = [
             Reading(device_id=METER_A_ID, interval_start=interval, consumed_kwh=Decimal("2.0")),

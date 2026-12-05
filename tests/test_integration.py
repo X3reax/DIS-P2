@@ -28,7 +28,7 @@ from lumigrid.models import (
 )
 from lumigrid.schemas import ReadingEvent
 from lumigrid.trading.interval_manager import IntervalManager
-from scripts.seed_database import (
+from fixtures.scenario import (
     GEN_A_ID,
     GEN_B_ID,
     GEN_H_ID,
@@ -40,24 +40,18 @@ from scripts.seed_database import (
     PARTICIPANT_B_ID,
     PARTICIPANT_C_ID,
     PARTICIPANT_H_ID,
-    seed_database,
+    test_databases,
 )
 
 
 @pytest.fixture
-def clean_environment():
+def clean_environment(test_databases):
     """Reset and re-seed clean database state."""
-    seed_database(reset=True, region_id="SOUTH_WEST_FINLAND")
-    with get_readings_db_session() as session:
-        session.query(Reading).delete()
-        session.commit()
+    test_databases.reset()
     yield
-    with get_readings_db_session() as session:
-        session.query(Reading).delete()
-        session.commit()
 
 
-def test_kafka_ingestion_reaches_timescaledb(clean_environment):
+def test_kafka_ingestion_reaches_timescaledb(clean_environment, isolated_kafka_topic):
     """Publish a Kafka event and verify the consumer stores it in TimescaleDB."""
     settings = get_settings()
     topic = settings.kafka_topic_readings
@@ -214,30 +208,40 @@ def test_replaying_completed_interval_creates_no_duplicate_trades(clean_environm
         assert trade_count_after == trade_count_before
 
 
-def test_cross_region_isolation_in_pipeline(clean_environment):
+def test_cross_region_isolation_in_pipeline(clean_environment, test_databases):
     """Participants in NORTH_FINLAND and SOUTH_WEST_FINLAND never trade with each other."""
     interval = datetime(2026, 11, 21, 15, 0, tzinfo=timezone.utc)
 
-    with get_readings_db_session() as r_session:
-        # SOUTH_WEST_FINLAND consumer C needs 5 kWh
-        r_session.add(Reading(device_id=METER_C_ID, interval_start=interval, consumed_kwh=Decimal("5.0000")))
-        # NORTH_FINLAND prosumer H has surplus 5 kWh
-        r_session.add(Reading(device_id=GEN_H_ID, interval_start=interval, produced_kwh=Decimal("6.0000")))
-        r_session.add(Reading(device_id=METER_H_ID, interval_start=interval, consumed_kwh=Decimal("1.0000")))
-        r_session.commit()
+    with test_databases.region("SOUTH_WEST_FINLAND"):
+        with get_readings_db_session() as r_session:
+            # SOUTH_WEST_FINLAND consumer C needs 5 kWh
+            r_session.add(Reading(device_id=METER_C_ID, interval_start=interval, consumed_kwh=Decimal("5.0000")))
+            r_session.commit()
 
-    sw_res = IntervalManager(region_id="SOUTH_WEST_FINLAND").process_interval(interval)
-    nf_res = IntervalManager(region_id="NORTH_FINLAND").process_interval(interval)
+    with test_databases.region("NORTH_FINLAND"):
+        with get_readings_db_session() as r_session:
+            # NORTH_FINLAND prosumer H has surplus 5 kWh
+            r_session.add(Reading(device_id=GEN_H_ID, interval_start=interval, produced_kwh=Decimal("6.0000")))
+            r_session.add(Reading(device_id=METER_H_ID, interval_start=interval, consumed_kwh=Decimal("1.0000")))
+            r_session.commit()
+
+    with test_databases.region("SOUTH_WEST_FINLAND"):
+        sw_res = IntervalManager(region_id="SOUTH_WEST_FINLAND").process_interval(interval)
+    with test_databases.region("NORTH_FINLAND"):
+        nf_res = IntervalManager(region_id="NORTH_FINLAND").process_interval(interval)
 
     assert sw_res["trades_count"] == 0
     assert nf_res["trades_count"] == 0
 
-    with get_db_session() as session:
-        assert session.query(Trade).count() == 0
-        c_wallet = session.get(Wallet, PARTICIPANT_C_ID)
-        h_wallet = session.get(Wallet, PARTICIPANT_H_ID)
-        assert c_wallet.balance_eur == Decimal("0.000000")
-        assert h_wallet.balance_eur == Decimal("0.000000")
+    with test_databases.region("SOUTH_WEST_FINLAND"):
+        with get_db_session() as session:
+            assert session.query(Trade).count() == 0
+            c_wallet = session.get(Wallet, PARTICIPANT_C_ID)
+            assert c_wallet.balance_eur == Decimal("0.000000")
+    with test_databases.region("NORTH_FINLAND"):
+        with get_db_session() as session:
+            h_wallet = session.get(Wallet, PARTICIPANT_H_ID)
+            assert h_wallet.balance_eur == Decimal("0.000000")
 
 
 def test_db_failure_rollback_no_partial_settlement(clean_environment):

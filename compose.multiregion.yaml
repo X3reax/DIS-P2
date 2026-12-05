@@ -3,7 +3,7 @@ x-pg-env: &pg-env
   POSTGRES_PASSWORD: lumigrid_secret
   POSTGRES_REPLICATION_PASSWORD: ${POSTGRES_REPLICATION_PASSWORD:-replication_secret}
 
-# EAGER primary: a commit returns only after "failover_standby" has the WAL.
+# Primary PostgreSQL replicas stream WAL asynchronously; commits do not wait for standbys.
 x-pg-eager-command: &pg-eager-command >-
   postgres -c wal_level=replica -c max_wal_senders=10 -c wal_keep_size=512MB
   -c hot_standby=on -c hba_file=/etc/postgresql/pg_hba.conf
@@ -61,7 +61,7 @@ services:
     networks:
       - net-global
 
-  postgres-global-standby:              # synchronous failover standby
+  postgres-global-standby:              # asynchronous streaming standby
     image: postgres:16-alpine
     <<: *pg-standby
     container_name: lumigrid-pg-global-standby
@@ -213,7 +213,7 @@ services:
       start_period: 40s
     networks: [net-south-west]
 
-  postgres-south-west-standby:              # synchronous failover standby
+  postgres-south-west-standby:              # asynchronous streaming standby
     image: postgres:16-alpine
     <<: *pg-standby
     container_name: lumigrid-pg-south-west-standby
@@ -453,7 +453,7 @@ services:
       start_period: 40s
     networks: [net-north]
 
-  postgres-north-standby:              # synchronous failover standby
+  postgres-north-standby:              # asynchronous streaming standby
     image: postgres:16-alpine
     <<: *pg-standby
     container_name: lumigrid-pg-north-standby
@@ -693,7 +693,7 @@ services:
       start_period: 40s
     networks: [net-south-east]
 
-  postgres-south-east-standby:              # synchronous failover standby
+  postgres-south-east-standby:              # asynchronous streaming standby
     image: postgres:16-alpine
     <<: *pg-standby
     container_name: lumigrid-pg-south-east-standby
