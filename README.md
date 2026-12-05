@@ -1,66 +1,162 @@
-# LumiGrid — Distributed Electricity Trading Engine & Mockup Platform
+# LumiGrid
 
-**LumiGrid** is a full-stack distributed electricity trading mockup built with **FastAPI**, **SQLAlchemy**, **Alembic**, **PostgreSQL**, **TimescaleDB**, **Apache Kafka**, and a **vanilla ES6/SVG Frontend SPA**, orchestrated strictly with **Docker Compose**.
+LumiGrid is a local, distributed platform for simulating an energy market across
+participants, administrators, and regions. It combines:
 
-> **Prototype disclaimer:** This repository is a local demonstration and architectural mockup. It is not deployed in production and is not intended for a regulated live electricity marketplace.
+- FastAPI services;
+- PostgreSQL for global and regional data;
+- TimescaleDB for meter readings;
+- Apache Kafka for simulator data streams;
+- a trading engine that creates orders, matches them, and settles intervals;
+- a web SPA built with JavaScript, HTML, and SVG.
 
----
+> LumiGrid is a local demonstration prototype, not a production system or a
+> platform for a regulated energy market.
 
-## Quick Start (Docker Compose)
+## Quick start
 
-1. **Create your environment file:**
-   ```bash
-   cp .env.example .env
-   ```
+### Requirements
 
-2. **Start the single-region full stack (Global API + Web UI on `http://localhost:8000`, Regional API on `:8001`, Analysis API on `:8004`):**
-   ```bash
-   docker compose up -d --build global-api regional-api analysis-api reading-consumer meter-simulator trading-engine
-   ```
+- Docker;
+- Docker Compose;
+- an available local port `8000`.
 
-3. **Or start the 3-region isolated deployment (`SOUTH_WEST_FINLAND`, `NORTH_FINLAND`, `SOUTH_EAST_FINLAND`):**
-   ```bash
-   ./scripts/start-multiregion.sh
-   ```
-   The script runs `docker compose -f compose.multiregion.yaml up -d --build` and prints the platform link (**http://localhost:8000**) in the terminal when the command succeeds. Open it in your browser, select a demo account on the sign-in screen to autofill its credentials, then press **Sign in**.
+### Start a single region
 
-4. **Run the automated test suite in Docker:**
-   ```bash
-   docker compose up --force-recreate test
-   ```
-   *(Integration tests reset and clean database tables. To resume the live demo afterward, re-seed with `docker compose up init-db`.)*
+```bash
+cp .env.example .env
+docker compose up -d --build
+```
 
-5. **Reset the environment:**
-   ```bash
-   docker compose down -v
-   ```
+Open <http://localhost:8000>.
 
----
+The following APIs are also available in this mode:
 
-## Demo Credentials
+- Regional API: <http://localhost:8001>;
+- Analysis API: <http://localhost:8004>.
 
-- **Market Participants** (single region; password `password123`):
-  - `johannes.virtanen@lumigrid.fi` (South-West Finland, Consumer)
-  - `olavi.makinen@lumigrid.fi` (North Finland)
-  - `juhani.korhonen@lumigrid.fi` (South-East Finland)
+### Start all three regions
 
-- **Market Participants** (multi-region; password `password123`):
-  - Johannes Virtanen (South-West Finland): `johannes.virtanen@lumigrid.fi`
-  - Olavi Mäkinen (North Finland): `olavi.makinen@lumigrid.fi`
-  - Juhani Korhonen (South-East Finland): `juhani.korhonen@lumigrid.fi`
+```bash
+./scripts/start-multiregion.sh
+```
 
-- **Administrators**:
-  - `admin1@lumigrid.fi` / `password123` (Level 1 — analysis)
-  - `admin2@lumigrid.fi` / `password123` (Level 2 — trade-level actions privileges)
-  - `admin3@lumigrid.fi` / `password123` (Level 3 — participant-level actions privileges)
-  - `admin4@lumigrid.fi` / `password123` (Level 4 — admin-level actions privileges)
-  - `admin5@lumigrid.fi` / `password123` (Level 5 — full privileges)
+Open <http://localhost:8000>. The script starts services for:
 
-For simplicity, admin ID is the same as the level of administration.
+- `SOUTH_WEST_FINLAND`;
+- `NORTH_FINLAND`;
+- `SOUTH_EAST_FINLAND`.
 
----
+To stop a deployment started with the main Compose file:
 
-Project documentation is in [`docs/`](docs/):
-[architecture and implementation gaps](docs/ARCHITECTURE.md),
-[test guide](docs/TESTS.md), and the
-[Group E++ design document](docs/Group_E++_Design_Document_LumiGrid.pdf).
+```bash
+docker compose down
+```
+
+To also remove databases, simulated data, and persistent volumes:
+
+```bash
+docker compose down -v
+```
+
+To stop the multi-region deployment:
+
+```bash
+docker compose -f compose.multiregion.yaml down
+```
+
+## Sign in
+
+The sign-in screen lists demo accounts. Select an account to fill in its email and
+password, then click **Sign in**.
+
+The password for all demo accounts is `password123`.
+
+### Market participants
+
+| User | Region |
+| --- | --- |
+| `johannes.virtanen@lumigrid.fi` | South-West Finland |
+| `olavi.makinen@lumigrid.fi` | North Finland |
+| `juhani.korhonen@lumigrid.fi` | South-East Finland |
+
+You can also create a new participant from the sign-in screen.
+
+### Administrators
+
+| Email | Level |
+| --- | --- |
+| `admin1@lumigrid.fi` | Level 1 — analysis |
+| `admin2@lumigrid.fi` | Level 2 — market operations |
+| `admin3@lumigrid.fi` | Level 3 — participant management |
+| `admin4@lumigrid.fi` | Level 4 — administrator management |
+| `admin5@lumigrid.fi` | Level 5 — full privileges |
+
+## Features
+
+### Participants
+
+- view production, consumption, and recent meter readings;
+- manage generators, batteries, and meters;
+- register devices and update their details;
+- view consumption sources and battery status;
+- track the monthly wallet, earnings, orders, and completed trades;
+- update profile details and email;
+- request account deletion and anonymization.
+
+### Administrators
+
+- monitor market activity by region;
+- search for users and trades;
+- manage users, permissions, and administrator levels;
+- enable or suspend participant buying and selling;
+- view orders, trades, analytics, and audit logs;
+- create and configure administrative actions.
+
+## How it works
+
+1. The simulator generates periodic device readings.
+2. Kafka streams readings to the ingestion service.
+3. The consumer validates events and stores them in TimescaleDB.
+4. The trading engine calculates net positions, generates orders, and matches them within each region.
+5. Settlement updates trades, wallets, and ledger entries in a PostgreSQL transaction.
+6. The Global, Regional, and Analysis APIs provide data to the SPA.
+
+The browser communicates only with the Global API. Requests are routed internally
+to the appropriate Regional or Analysis API.
+
+In DEMO mode, each five seconds advances simulated time by 15 minutes; the dashboard
+shows simulated timestamps, which can run ahead of the real clock.
+
+The 7-day Summary groups trades by calendar date, so a rolling seven-day period can
+show eight dates.
+
+PostgreSQL standbys stream WAL asynchronously; commits do not wait for them, and
+automatic failover is not configured.
+
+The deterministic seed creates 0/1/2/3/4 resources per participant as follows:
+South-East 1/1/3/2/3, South-West 2/1/3/4/0, North 1/2/1/3/3.
+
+## Tests
+
+Run the pytest suite in Docker Compose:
+
+```bash
+docker compose up --force-recreate test
+```
+
+To run a single test file:
+
+```bash
+docker compose run --rm test pytest -v tests/test_global_and_analysis.py
+```
+
+Tests require PostgreSQL, TimescaleDB, and Kafka. Some integration tests reset or
+initialize test data. Use a separate environment if you need to preserve current
+demo data.
+
+## Documentation
+
+- [Architecture and repository layout](docs/ARCHITECTURE.md)
+- [Testing guide](docs/TESTS.md)
+- [LumiGrid project design document](docs/Group_E++_Design_Document_LumiGrid.pdf)
