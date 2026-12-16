@@ -5,7 +5,7 @@ import re
 from collections import Counter
 from decimal import Decimal
 
-from backend.lumigrid.models import (
+from lumigrid.models import (
     Device,
     DeviceType,
     EnergySource,

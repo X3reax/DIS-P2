@@ -12,11 +12,11 @@ from kafka import KafkaProducer
 from kafka.serializer import Serializer
 from sqlalchemy import select
 
-from backend.lumigrid.config import get_settings
-from backend.lumigrid.database import get_db_session, get_readings_db_session
-from backend.lumigrid.models import Device, Installation, MarketParticipant, Reading
-from backend.lumigrid.schemas import ReadingEvent
-from backend.lumigrid.simulator.profiles import device_reading
+from lumigrid.config import get_settings
+from lumigrid.database import get_db_session, get_readings_db_session
+from lumigrid.models import Device, Installation, MarketParticipant, Reading
+from lumigrid.schemas import ReadingEvent
+from lumigrid.simulator.profiles import device_reading
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] [simulator]: %(message)s")
 logger = logging.getLogger("simulator")

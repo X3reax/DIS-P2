@@ -8,7 +8,7 @@ import sys
 
 from sqlalchemy import create_engine, text
 
-from backend.lumigrid.config import parse_region_url_map
+from lumigrid.config import parse_region_url_map
 
 results: list[tuple[str, bool, str]] = []
 

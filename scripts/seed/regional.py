@@ -7,8 +7,8 @@ from decimal import Decimal
 
 from sqlalchemy import delete, select
 
-from backend.lumigrid.database import SessionLocal
-from backend.lumigrid.models import (
+from lumigrid.database import SessionLocal
+from lumigrid.models import (
     MarketParticipant,
     Installation,
     Device,
