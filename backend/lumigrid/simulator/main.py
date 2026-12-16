@@ -6,7 +6,7 @@ import signal
 import time
 import uuid
 from datetime import datetime, timezone, timedelta
-from typing import Any, List, Optional, Tuple
+from typing import Any, List, Optional
 
 from kafka import KafkaProducer
 from kafka.serializer import Serializer
@@ -26,9 +26,14 @@ RUNNING = True
 
 
 class ReadingEventSerializer(Serializer):
-    """Serialize reading events as UTF-8 JSON."""
+    """Serialize reading events as UTF-8 JSON.
 
-    def serialize(self, topic: str, headers: List[Tuple[str, bytes]], data: Any) -> bytes:
+    Accepts serialize(topic, data) and serialize(topic, headers, data),
+    because kafka-python versions differ in whether they pass headers.
+    """
+
+    def serialize(self, topic: str, *args: Any) -> bytes:
+        data = args[-1]
         return json.dumps(data).encode("utf-8")
 
 

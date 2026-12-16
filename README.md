@@ -52,10 +52,11 @@ The following APIs are also available in this mode:
 ### Start all three regions
 
 ```bash
-./scripts/start-multiregion.sh
+cp .env.example .env
+docker-compose -f compose.multiregion.yaml up
 ```
 
-Open <http://localhost:8000>. The script starts services for:
+Open <http://localhost:8000>. This starts services for:
 
 - `SOUTH_WEST_FINLAND`;
 - `NORTH_FINLAND`;
