@@ -24,13 +24,12 @@ LAST_NAMES = [
     "Turunen", "Laitinen", "Karjalainen", "Rantanen", "Tuominen", "Mattila", "Jokinen", "Savolainen", "Ojala", "Ahonen"
 ]
 
-ENERGY_SOURCES = [
-    "SOLAR_PANEL",
-    "WIND_TURBINE",
-    "HYDRO_DAM",
-    "NUCLEAR_PLANT",
-    "OTHER"
-]
+ENERGY_SOURCES = ["SOLAR_PANEL", "WIND_TURBINE"]
+ENERGY_SOURCE_WEIGHTS_BY_REGION = {
+    "SOUTH_WEST_FINLAND": (70, 30),
+    "SOUTH_EAST_FINLAND": (70, 30),
+    "NORTH_FINLAND": (30, 70),
+}
 
 RESOURCE_TYPES = ["GENERATOR", "BATTERY"]
 
@@ -87,8 +86,12 @@ def random_integer(rng: Random, minimum: int, maximum: int) -> int:
     return rng.randint(minimum, maximum)
 
 
-def random_energy_source(rng: Random) -> str:
-    return random_item(rng, ENERGY_SOURCES)
+def random_energy_source(rng: Random, region_id: str) -> str:
+    return rng.choices(
+        ENERGY_SOURCES,
+        weights=ENERGY_SOURCE_WEIGHTS_BY_REGION[region_id],
+        k=1,
+    )[0]
 
 
 def random_resource_type(rng: Random) -> str:

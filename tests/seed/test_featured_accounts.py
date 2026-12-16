@@ -146,6 +146,68 @@ def test_featured_participants_preserve_generated_seed_and_resources():
     )
 
 
+def test_generated_seed_resources_follow_residential_constraints():
+    config = load_config()
+    regional_config = config["regional"]
+    session = MemorySession()
+    participants, _, numbers = seed_participants(
+        session,
+        regional_config,
+        config["seed"],
+    )
+    installations, devices = seed_installations(
+        session,
+        participants,
+        numbers,
+        regional_config,
+        config["seed"],
+    )
+
+    installations_by_participant = {
+        installation.participant_id: installation for installation in installations
+    }
+    devices_by_installation = defaultdict(list)
+    for device in devices:
+        devices_by_installation[device.installation_id].append(device)
+
+    sources_by_region = defaultdict(Counter)
+    for participant in participants:
+        installation = installations_by_participant[participant.id]
+        participant_devices = devices_by_installation[installation.id]
+        generators = [
+            device
+            for device in participant_devices
+            if device.device_type == DeviceType.GENERATOR
+        ]
+        batteries = [
+            device
+            for device in participant_devices
+            if device.device_type == DeviceType.BATTERY
+        ]
+
+        assert not batteries or generators
+        for generator in generators:
+            assert generator.energy_source in {
+                EnergySource.SOLAR_PANEL,
+                EnergySource.WIND_TURBINE,
+            }
+            assert Decimal("3") <= generator.production_max_kw <= Decimal("10")
+            assert Decimal("0.05") <= generator.selling_price_eur_kwh <= Decimal("0.25")
+            sources_by_region[participant.region_id][generator.energy_source] += 1
+
+        for battery in batteries:
+            assert Decimal("5") <= battery.capacity_max_kwh <= Decimal("15")
+
+    assert (
+        sources_by_region["NORTH_FINLAND"][EnergySource.WIND_TURBINE]
+        > sources_by_region["NORTH_FINLAND"][EnergySource.SOLAR_PANEL]
+    )
+    for region in ("SOUTH_WEST_FINLAND", "SOUTH_EAST_FINLAND"):
+        assert sources_by_region[region][EnergySource.SOLAR_PANEL] > sources_by_region[region][
+            EnergySource.WIND_TURBINE
+        ]
+
+
 def test_featured_seeded_readings_respect_limits_and_positions():
     config = load_config()
     regional_config = config["regional"]

@@ -139,7 +139,10 @@ PostgreSQL standbys stream WAL asynchronously; commits do not wait for them, and
 automatic failover is not configured.
 
 The deterministic seed creates 0–4 optional resources per generated participant
-(meters are separate). With seed 42, the generated resource counts are:
+(meters are separate); every non-empty installation has a generator. Generators
+are 3–10 kW, batteries are 5–15 kWh, and prices remain €0.05–€0.25/kWh. Sources
+are solar/wind, weighted 70/30 solar/wind in South-West and South-East Finland
+and 30/70 in North Finland. With seed 42, the generated resource counts are:
 
 - South-East: 2/3/4/0/4/4/2/2/1/3
 - South-West: 2/3/1/3/2/3/2/0/0/3
