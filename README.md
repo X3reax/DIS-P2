@@ -35,48 +35,30 @@ Tests must use dedicated `lumigrid_test_*` databases only; never point tests at
 the demo databases. `poppler-utils` is optional and only needed to extract text
 from the design PDF for documentation work; the platform does not use it.
 
-### Start a single region
+### Start the platform (multi-region)
 
-```bash
-cp .env.example .env
-docker compose up -d --build
-```
-
-Open <http://localhost:8000>.
-
-The following APIs are also available in this mode:
-
-- Regional API: <http://localhost:8001>;
-- Analysis API: <http://localhost:8004>.
-
-### Start all three regions
+> **Note:** Only `compose.multiregion.yaml` is actively maintained; the legacy single-region `compose.yaml` is deprecated.
 
 ```bash
 ./scripts/start-multiregion.sh
 ```
 
-Open <http://localhost:8000>. The script starts services for:
+Open <http://localhost:8000>. The script starts independent stacks and streaming replicas for:
 
 - `SOUTH_WEST_FINLAND`;
 - `NORTH_FINLAND`;
 - `SOUTH_EAST_FINLAND`.
 
-To stop a deployment started with the main Compose file:
+To stop the multi-region deployment:
 
 ```bash
-docker compose down
+docker compose -f compose.multiregion.yaml down
 ```
 
 To also remove databases, simulated data, and persistent volumes:
 
 ```bash
-docker compose down -v
-```
-
-To stop the multi-region deployment:
-
-```bash
-docker compose -f compose.multiregion.yaml down
+docker compose -f compose.multiregion.yaml down -v
 ```
 
 ## Sign in
