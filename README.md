@@ -77,12 +77,11 @@ The password for all demo accounts is `password123`.
 
 | User | Region | Devices |
 | --- | --- | --- |
-| Johannes Virtanen (`johannes.virtanen@lumigrid.fi`) | South-West Finland | Meter, generator (Other), battery |
 | Olavi Mäkinen (`olavi.makinen@lumigrid.fi`) | North Finland | Meter, battery |
 | Juhani Korhonen (`juhani.korhonen@lumigrid.fi`) | South-East Finland | Meter, wind generator, battery |
 | Matteo Vellei (`matteo.vellei@lumigrid.fi`) | South-West Finland | Meter, solar generator, battery |
-| Andrea Laisa (`andrea.laisa@lumigrid.fi`) | South-West Finland | Meter, wind generator, battery |
-| Antonio Oliva (`antonio.oliva@lumigrid.fi`) | South-West Finland | Meter, solar generator, battery |
+| Andrea Laisa (`andrea.laisa@lumigrid.fi`) | North Finland | Meter, wind generator, battery |
+| Antonio Oliva (`antonio.oliva@lumigrid.fi`) | South-East Finland | Meter, solar generator, battery |
 | Simon Ihrig (`simon.ihrig@lumigrid.fi`) | South-West Finland | Meter |
 
 You can also create a new participant from the sign-in screen.
@@ -146,8 +145,9 @@ The deterministic seed creates 0–4 optional resources per generated participan
 - South-West: 2/3/1/3/2/3/2/0/0/3
 - North: 1/3/1/2/4/4/0/3/4/3
 
-The four featured South-West participants have fixed optional resource counts
-of 2/2/2/0, respectively; each also has one mandatory meter.
+The featured participants have fixed optional resource counts of 2/2 in
+South-West (Matteo and Simon), 2 in North (Andrea), and 2 in South-East (Antonio);
+each also has one mandatory meter.
 
 ## Known simplifications
 

@@ -2,12 +2,11 @@ import { api, setSession } from "../api.js";
 import { showModal, showToast } from "../app.js";
 
 const DEMO_ACCOUNTS = [
-  { label: "Johannes Virtanen (Battery + Other, SW)", email: "johannes.virtanen@lumigrid.fi", pass: "password123" },
   { label: "Olavi Mäkinen (Battery, North)",          email: "olavi.makinen@lumigrid.fi",     pass: "password123" },
   { label: "Juhani Korhonen (Wind + Battery, SE)",    email: "juhani.korhonen@lumigrid.fi",   pass: "password123" },
   { label: "Matteo Vellei (Solar + Battery, SW)",      email: "matteo.vellei@lumigrid.fi",     pass: "password123" },
-  { label: "Andrea Laisa (Wind + Battery, SW)",        email: "andrea.laisa@lumigrid.fi",      pass: "password123" },
-  { label: "Antonio Oliva (Solar + Battery, SW)",      email: "antonio.oliva@lumigrid.fi",     pass: "password123" },
+  { label: "Andrea Laisa (Wind + Battery, North)",     email: "andrea.laisa@lumigrid.fi",     pass: "password123" },
+  { label: "Antonio Oliva (Solar + Battery, SE)",      email: "antonio.oliva@lumigrid.fi",    pass: "password123" },
   { label: "Simon Ihrig (Consumer, SW)",               email: "simon.ihrig@lumigrid.fi",       pass: "password123" },
 
   // Administrators emails

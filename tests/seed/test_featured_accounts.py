@@ -1,4 +1,6 @@
-from collections import Counter
+from collections import Counter, defaultdict
+from datetime import datetime, timezone
+from decimal import Decimal
 
 from scripts.seed.common import load_config
 from scripts.seed.regional import (
@@ -6,8 +8,10 @@ from scripts.seed.regional import (
     seed_installations,
     seed_participants,
 )
+from scripts.seed.readings import generate_readings
 from scripts.seed.validators import validate_regional_data
 from lumigrid.models import DeviceType, EnergySource
+from lumigrid.simulator.profiles import local_hour
 
 
 class MemorySession:
@@ -57,9 +61,9 @@ def test_featured_participants_preserve_generated_seed_and_resources():
     assert len(generated) == 30
     assert len(all_participants) == 34
     assert Counter(participant.region_id for participant in all_participants) == {
-        "SOUTH_EAST_FINLAND": 10,
-        "SOUTH_WEST_FINLAND": 14,
-        "NORTH_FINLAND": 10,
+        "SOUTH_EAST_FINLAND": 11,
+        "SOUTH_WEST_FINLAND": 12,
+        "NORTH_FINLAND": 11,
     }
     assert len(all_installations) == 34
     assert len(all_devices) == 109
@@ -79,8 +83,15 @@ def test_featured_participants_preserve_generated_seed_and_resources():
         },
         "Simon Ihrig": {},
     }
+    expected_regions = {
+        "Matteo Vellei": "SOUTH_WEST_FINLAND",
+        "Andrea Laisa": "NORTH_FINLAND",
+        "Antonio Oliva": "SOUTH_EAST_FINLAND",
+        "Simon Ihrig": "SOUTH_WEST_FINLAND",
+    }
 
     for participant in participants:
+        assert participant.region_id == expected_regions[participant.name]
         participant_installations = [
             installation
             for installation in feature_installations
@@ -107,6 +118,10 @@ def test_featured_participants_preserve_generated_seed_and_resources():
         }
         expected = expected_resources[participant.name]
         assert set(resources) == set(expected)
+        expected_capacity = Decimal("10.0000") if DeviceType.BATTERY in expected else None
+        expected_production = Decimal("5.0000") if DeviceType.GENERATOR in expected else None
+        assert installation.capacity_max_kwh == expected_capacity
+        assert installation.production_max_kw == expected_production
         for device_type, (source, rated_value, price) in expected.items():
             device = resources[device_type]
             assert device.energy_source == source
@@ -124,8 +139,123 @@ def test_featured_participants_preserve_generated_seed_and_resources():
         wallets=all_wallets,
         expected_regions=regional_config["regions"],
         participants_per_region={
-            "SOUTH_EAST_FINLAND": 10,
-            "SOUTH_WEST_FINLAND": 14,
-            "NORTH_FINLAND": 10,
+            "SOUTH_EAST_FINLAND": 11,
+            "SOUTH_WEST_FINLAND": 12,
+            "NORTH_FINLAND": 11,
         },
     )
+
+
+def test_featured_seeded_readings_respect_limits_and_positions():
+    config = load_config()
+    regional_config = config["regional"]
+    participants, installations, devices, _ = seed_featured_participants(
+        MemorySession(),
+        regional_config["featured_participants"],
+        regional_config["regions"],
+    )
+    readings = generate_readings(
+        devices=devices,
+        seed=config["seed"],
+        history_hours=168,
+        interval_minutes=15,
+        now=datetime(2026, 12, 16, 19, 45, tzinfo=timezone.utc),
+    )
+
+    readings_by_device = defaultdict(list)
+    readings_by_interval = defaultdict(dict)
+    for reading in readings:
+        readings_by_device[reading.device_id].append(reading)
+        readings_by_interval[reading.interval_start][reading.device_id] = reading
+
+    intervals = sorted(readings_by_interval)
+    assert len(intervals) == 672
+
+    for device in devices:
+        device_readings = readings_by_device[device.id]
+        assert len(device_readings) == 672
+
+        if device.device_type == DeviceType.GENERATOR:
+            interval_limit = device.production_max_kw * Decimal("0.25")
+            assert all(
+                Decimal("0") <= reading.produced_kwh <= interval_limit
+                for reading in device_readings
+            )
+            if device.energy_source == EnergySource.SOLAR_PANEL:
+                assert all(
+                    reading.produced_kwh == 0
+                    for reading in device_readings
+                    if not 6 <= local_hour(reading.interval_start) <= 20
+                )
+        elif device.device_type == DeviceType.BATTERY:
+            assert all(
+                reading.stored_energy_kwh is not None
+                and Decimal("0") <= reading.stored_energy_kwh <= Decimal("10")
+                for reading in device_readings
+            )
+
+    installations_by_participant = {
+        installation.participant_id: installation for installation in installations
+    }
+    devices_by_installation = defaultdict(list)
+    for device in devices:
+        devices_by_installation[device.installation_id].append(device)
+
+    for participant in participants:
+        participant_devices = devices_by_installation[
+            installations_by_participant[participant.id].id
+        ]
+        meters = [
+            device
+            for device in participant_devices
+            if device.device_type == DeviceType.METER
+        ]
+        generators = [
+            device
+            for device in participant_devices
+            if device.device_type == DeviceType.GENERATOR
+        ]
+        batteries = [
+            device
+            for device in participant_devices
+            if device.device_type == DeviceType.BATTERY
+        ]
+        surplus_intervals = 0
+        deficit_intervals = 0
+
+        for interval_start in intervals:
+            consumed = sum(
+                (
+                    readings_by_interval[interval_start][device.id].consumed_kwh
+                    for device in meters
+                ),
+                Decimal("0"),
+            )
+            produced = sum(
+                (
+                    readings_by_interval[interval_start][device.id].produced_kwh
+                    for device in generators
+                ),
+                Decimal("0"),
+            )
+            discharged = sum(
+                (
+                    readings_by_interval[interval_start][device.id].discharged_kwh
+                    for device in batteries
+                ),
+                Decimal("0"),
+            )
+            net = produced + discharged - consumed
+            surplus_intervals += int(net > 0)
+            deficit_intervals += int(net < 0)
+
+        if generators:
+            assert surplus_intervals > 0
+        if participant.name == "Simon Ihrig":
+            meter_readings = readings_by_device[meters[0].id]
+            assert all(reading.consumed_kwh > 0 for reading in meter_readings)
+            assert all(
+                reading.produced_kwh == 0 and reading.discharged_kwh == 0
+                for reading in meter_readings
+            )
+            assert deficit_intervals == 672
