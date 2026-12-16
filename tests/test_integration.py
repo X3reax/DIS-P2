@@ -5,6 +5,7 @@ import time
 import uuid
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from typing import Any
 import pytest
 from kafka import KafkaProducer
 from kafka.serializer import Serializer
@@ -46,7 +47,8 @@ from fixtures.scenario import (
 
 
 class IntegrationEventSerializer(Serializer):
-    def serialize(self, topic: str, headers: list[tuple[str, bytes]], data: object) -> bytes:
+    def serialize(self, topic: str, *args: Any) -> bytes:
+        data = args[-1]
         return json.dumps(data).encode("utf-8")
 
 
