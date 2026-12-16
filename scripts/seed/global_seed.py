@@ -37,23 +37,23 @@ logger = logging.getLogger(__name__)
 
 ADMIN_SPECS = [
     {
-        "name": "Market Analyst",
+        "name": "Michele Cocco",
         "level": 1,
     },
     {
-        "name": "Grid Operator",
+        "name": "Francesco Totti",
         "level": 2,
     },
     {
-        "name": "Compliance Officer",
+        "name": "Michael Jackson",
         "level": 3,
     },
     {
-        "name": "Sam Taylor",
+        "name": "Valentino Rossi",
         "level": 4,
     },
     {
-        "name": "Jiri Musto",
+        "name": "Roberto Fellini",
         "level": 5,
     },
 ]
@@ -248,8 +248,8 @@ def create_initial_audit_logs(
         for action in actions
     }
 
-    # Jiri is the bootstrap administrator (level 5).
-    bootstrap_admin = admin_by_name["Jiri Musto"][1]
+    # Roberto is the bootstrap administrator (level 5).
+    bootstrap_admin = admin_by_name["Roberto Fellini"][1]
 
     if bootstrap_admin.admin_level != 5:
         raise ValueError("The bootstrap administrator must have level 5.")
@@ -259,9 +259,9 @@ def create_initial_audit_logs(
     logs = []
     event_number = 0
 
-    # Jiri creates the other administrator accounts.
+    # Roberto creates the other administrator accounts.
     for spec in ADMIN_SPECS:
-        if spec["name"] == "Jiri Musto":
+        if spec["name"] == "Roberto Fellini":
             continue
 
         _, target_admin = admin_by_name[spec["name"]]

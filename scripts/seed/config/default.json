@@ -19,7 +19,73 @@
       "SOUTH_WEST_FINLAND": "Johannes Virtanen",
       "NORTH_FINLAND": "Olavi Mäkinen",
       "SOUTH_EAST_FINLAND": "Juhani Korhonen"
-    }
+    },
+
+    "featured_participants": [
+      {
+        "name": "Matteo Vellei",
+        "email": "matteo.vellei@lumigrid.fi",
+        "region_id": "SOUTH_WEST_FINLAND",
+        "resources": [
+          {
+            "device_type": "GENERATOR",
+            "energy_source": "SOLAR_PANEL",
+            "name": "Solar Generator",
+            "production_max_kw": "5.0",
+            "selling_price_eur_kwh": "0.15"
+          },
+          {
+            "device_type": "BATTERY",
+            "name": "Battery",
+            "capacity_max_kwh": "10.0"
+          }
+        ]
+      },
+      {
+        "name": "Andrea Laisa",
+        "email": "andrea.laisa@lumigrid.fi",
+        "region_id": "SOUTH_WEST_FINLAND",
+        "resources": [
+          {
+            "device_type": "GENERATOR",
+            "energy_source": "WIND_TURBINE",
+            "name": "Wind Generator",
+            "production_max_kw": "5.0",
+            "selling_price_eur_kwh": "0.15"
+          },
+          {
+            "device_type": "BATTERY",
+            "name": "Battery",
+            "capacity_max_kwh": "10.0"
+          }
+        ]
+      },
+      {
+        "name": "Antonio Oliva",
+        "email": "antonio.oliva@lumigrid.fi",
+        "region_id": "SOUTH_WEST_FINLAND",
+        "resources": [
+          {
+            "device_type": "GENERATOR",
+            "energy_source": "SOLAR_PANEL",
+            "name": "Solar Generator",
+            "production_max_kw": "5.0",
+            "selling_price_eur_kwh": "0.15"
+          },
+          {
+            "device_type": "BATTERY",
+            "name": "Battery",
+            "capacity_max_kwh": "10.0"
+          }
+        ]
+      },
+      {
+        "name": "Simon Ihrig",
+        "email": "simon.ihrig@lumigrid.fi",
+        "region_id": "SOUTH_WEST_FINLAND",
+        "resources": []
+      }
+    ]
   },
 
   "global": {

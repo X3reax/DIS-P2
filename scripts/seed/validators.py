@@ -22,12 +22,17 @@ def validate_regional_data(
     devices: list[Device],
     wallets: list[Wallet],
     expected_regions: list[str],
-    participants_per_region: int,
+    participants_per_region: int | dict[str, int],
 ) -> None:
     errors = []
 
     # 1. Participants
-    expected_count = len(expected_regions) * participants_per_region
+    expected_counts = (
+        {region: participants_per_region for region in expected_regions}
+        if isinstance(participants_per_region, int)
+        else {region: participants_per_region[region] for region in expected_regions}
+    )
+    expected_count = sum(expected_counts.values())
 
     if len(participants) != expected_count:
         errors.append(f"Expected {expected_count} participants, found {len(participants)}.")
@@ -40,9 +45,10 @@ def validate_regional_data(
     region_counts = Counter(p.region_id for p in participants)
 
     for region in expected_regions:
-        if region_counts[region] != participants_per_region:
+        expected_region_count = expected_counts[region]
+        if region_counts[region] != expected_region_count:
             errors.append(
-                f"Region {region}: expected {participants_per_region} "
+                f"Region {region}: expected {expected_region_count} "
                 f"participants, found {region_counts[region]}."
             )
 
