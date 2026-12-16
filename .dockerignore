@@ -23,7 +23,6 @@ PROJECT PLAN.md
 # Docker artefacts
 docker-compose.yml
 compose.yaml
-compose.multiregion.yaml
 # IDE specific files
 .vscode/
 .idea/

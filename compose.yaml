@@ -1,245 +1,112 @@
+x-pg-env: &pg-env
+  POSTGRES_USER: lumigrid
+  POSTGRES_PASSWORD: lumigrid_secret
+  POSTGRES_REPLICATION_PASSWORD: ${POSTGRES_REPLICATION_PASSWORD:-replication_secret}
+
+# Primary PostgreSQL replicas stream WAL asynchronously; commits do not wait for standbys.
+x-pg-eager-command: &pg-eager-command >-
+  postgres -c wal_level=replica -c max_wal_senders=10 -c wal_keep_size=512MB
+  -c hot_standby=on -c hba_file=/etc/postgresql/pg_hba.conf
+
+# LAZY primary (readings): no synchronous_standby_names -> asynchronous.
+x-pg-lazy-command: &pg-lazy-command >-
+  postgres -c wal_level=replica -c max_wal_senders=10 -c wal_keep_size=512MB
+  -c hot_standby=on -c hba_file=/etc/postgresql/pg_hba.conf
+
+x-pg-standby: &pg-standby
+  user: postgres
+  restart: unless-stopped
+  stop_grace_period: 30s
+  entrypoint: ["/bin/bash", "/usr/local/bin/start-standby.sh"]
+
+x-pg-standby-health: &pg-standby-health
+  test:
+    - CMD-SHELL
+    - >-
+      psql -h 127.0.0.1
+      -U "$${POSTGRES_USER:-lumigrid}"
+      -d postgres -tAc
+      "SELECT status FROM pg_stat_wal_receiver"
+      | grep -qx streaming
+  interval: 5s
+  timeout: 5s
+  retries: 30
+  start_period: 30s
+
 
 services:
+  # ============================================================================
+  # GLOBAL ENTRY LAYER + ANALYSIS LAYER
+  # ============================================================================
   postgres-global:
     image: postgres:16-alpine
-    container_name: lumigrid-postgres-global
+    container_name: lumigrid-pg-global
     restart: unless-stopped
+    command: *pg-eager-command
     environment:
-      POSTGRES_USER: ${POSTGRES_USER:-lumigrid}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lumigrid_secret}
+      <<: *pg-env
       POSTGRES_DB: lumigrid_global
     ports:
       - "5434:5432"
     volumes:
-      - postgres_global_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h localhost -U ${POSTGRES_USER:-lumigrid} -d lumigrid_global"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-      start_period: 40s
-    networks:
-      - lumigrid-net
-
-  postgres:
-    image: postgres:16-alpine
-    container_name: lumigrid-postgres
-    restart: unless-stopped
-    command:
-      - "postgres"
-      - "-c"
-      - "wal_level=replica"
-      - "-c"
-      - "max_wal_senders=10"
-      - "-c"
-      - "max_replication_slots=10"
-      - "-c"
-      - "hot_standby=on"
-      - "-c"
-      - "hba_file=/etc/postgresql/pg_hba.conf"
-    environment:
-      POSTGRES_USER: ${POSTGRES_USER:-lumigrid}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-lumigrid_secret}
-      POSTGRES_REPLICATION_PASSWORD: ${POSTGRES_REPLICATION_PASSWORD:-replication_secret}
-      POSTGRES_DB: ${POSTGRES_DB:-lumigrid_market}
-    ports:
-      - "5432:5432"
-    volumes:
-      - postgres_data:/var/lib/postgresql/data
+      - pg_data_global:/var/lib/postgresql/data
       - ./docker/postgres/primary/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
       - ./docker/postgres/primary/01-replication-user.sh:/docker-entrypoint-initdb.d/01-replication-user.sh:ro
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h localhost -U ${POSTGRES_USER:-lumigrid} -d ${POSTGRES_DB:-lumigrid_market}"]
+      test: ["CMD-SHELL", "pg_isready -h localhost -U lumigrid -d lumigrid_global"]
       interval: 5s
       timeout: 5s
       retries: 20
       start_period: 40s
     networks:
-      - lumigrid-net
+      - net-global
 
-  postgres-standby:
+  postgres-global-standby:              # asynchronous streaming standby
     image: postgres:16-alpine
-    container_name: lumigrid-postgres-standby
-    restart: unless-stopped
-    user: postgres
-    entrypoint: ["/bin/bash", "/usr/local/bin/start-standby.sh"]
+    <<: *pg-standby
+    container_name: lumigrid-pg-global-standby
     environment:
+      <<: *pg-env
       PGDATA: /var/lib/postgresql/data
-      POSTGRES_REPLICATION_PASSWORD: ${POSTGRES_REPLICATION_PASSWORD:-replication_secret}
-      PRIMARY_HOST: postgres
-      STANDBY_NAME: analysis_replica
+      POSTGRES_DB: lumigrid_global
+      PRIMARY_HOST: postgres-global
+      STANDBY_NAME: failover_standby
+    ports: ["5436:5432"]
     volumes:
-      - postgres_standby_data:/var/lib/postgresql/data
+      - pg_standby_global:/var/lib/postgresql/data
       - ./docker/postgres/standby/start-standby.sh:/usr/local/bin/start-standby.sh:ro
     depends_on:
-      postgres:
-        condition: service_healthy
-    ports:
-      - "5435:5432"
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h localhost -U lumigrid -d lumigrid_market"]
-      interval: 5s
-      timeout: 5s
-      retries: 20
-      start_period: 30s
-    networks:
-      - lumigrid-net
+      postgres-global: { condition: service_healthy }
+    healthcheck: *pg-standby-health
+    networks: [net-global]
 
-  timescaledb:
-    image: timescale/timescaledb:latest-pg16
-    container_name: lumigrid-timescaledb
-    restart: unless-stopped
-    environment:
-      POSTGRES_USER: ${TIMESCALE_USER:-lumigrid}
-      POSTGRES_PASSWORD: ${TIMESCALE_PASSWORD:-lumigrid_secret}
-      POSTGRES_DB: ${TIMESCALE_DB:-lumigrid_readings}
-      TS_TUNE_MEMORY: 256MB
-      TS_TUNE_NUM_CPUS: "1"
-    ports:
-      - "5433:5432"
-    volumes:
-      - timescaledb_data:/var/lib/postgresql/data
-    healthcheck:
-      test: ["CMD-SHELL", "pg_isready -h localhost -U ${TIMESCALE_USER:-lumigrid} -d ${TIMESCALE_DB:-lumigrid_readings}"]
-      interval: 5s
-      timeout: 5s
-      retries: 25
-      start_period: 60s
-    networks:
-      - lumigrid-net
-
-  kafka:
-    image: apache/kafka:3.8.0
-    container_name: lumigrid-kafka
-    restart: unless-stopped
-    environment:
-      KAFKA_NODE_ID: 1
-      KAFKA_PROCESS_ROLES: broker,controller
-      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,PLAINTEXT_HOST://:9094
-      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092,PLAINTEXT_HOST://localhost:9094
-      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
-      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
-      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
-      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
-      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
-      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
-      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
-      KAFKA_NUM_PARTITIONS: 1
-      KAFKA_HEAP_OPTS: "-Xmx384m -Xms128m"
-    ports:
-      - "9094:9094"
-    healthcheck:
-      test: ["CMD-SHELL", "nc -z localhost 9092 || exit 1"]
-      interval: 5s
-      timeout: 5s
-      retries: 24
-      start_period: 30s
-    networks:
-      - lumigrid-net
-
-  init-db:
+  init-global-db:
     build: .
-    container_name: lumigrid-init-db
+    container_name: lumigrid-init-global
     command: >
       sh -c "
-        alembic -c backend/alembic-regional.ini upgrade head &&
         alembic -c backend/alembic-global.ini upgrade head &&
-        alembic -c backend/alembic-readings.ini upgrade head &&
-        python -m scripts.seed.run_all $${SEED_RESET:+--reset}
+        python -m scripts.seed.global_seed
       "
     environment:
-      REGION_ID: ${REGION_ID:-SOUTH_WEST_FINLAND}
-      SEED_RESET: ${SEED_RESET:-}
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-lumigrid}:${POSTGRES_PASSWORD:-lumigrid_secret}@postgres:5432/${POSTGRES_DB:-lumigrid_market}
-      GLOBAL_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-lumigrid}:${POSTGRES_PASSWORD:-lumigrid_secret}@postgres-global:5432/lumigrid_global
-      TIMESCALE_URL: postgresql+psycopg://${TIMESCALE_USER:-lumigrid}:${TIMESCALE_PASSWORD:-lumigrid_secret}@timescaledb:5432/${TIMESCALE_DB:-lumigrid_readings}
+      GLOBAL_DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-global:5432,postgres-global-standby:5432/lumigrid_global
+      REGIONAL_DATABASE_URLS: SOUTH_WEST_FINLAND=postgresql+psycopg://lumigrid:lumigrid_secret@postgres-south-west:5432/lumigrid_market_south_west,NORTH_FINLAND=postgresql+psycopg://lumigrid:lumigrid_secret@postgres-north:5432/lumigrid_market_north,SOUTH_EAST_FINLAND=postgresql+psycopg://lumigrid:lumigrid_secret@postgres-south-east:5432/lumigrid_market_south_east
     depends_on:
-      postgres:
-        condition: service_healthy
       postgres-global:
         condition: service_healthy
-      timescaledb:
+      postgres-global-standby:
         condition: service_healthy
-    networks:
-      - lumigrid-net
-
-  meter-simulator:
-    build: .
-    container_name: lumigrid-simulator
-    restart: unless-stopped
-    command: python -m lumigrid.simulator.main
-    environment:
-      REGION_ID: ${REGION_ID:-SOUTH_WEST_FINLAND}
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-lumigrid}:${POSTGRES_PASSWORD:-lumigrid_secret}@postgres:5432/${POSTGRES_DB:-lumigrid_market}
-      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-      SIMULATION_MODE: ${SIMULATION_MODE:-DEMO}
-      DEMO_INTERVAL_SECONDS: ${DEMO_INTERVAL_SECONDS:-5}
-    depends_on:
-      kafka:
-        condition: service_healthy
-      init-db:
+      init-db-south-west:
+        condition: service_completed_successfully
+      init-db-north:
+        condition: service_completed_successfully
+      init-db-south-east:
         condition: service_completed_successfully
     networks:
-      - lumigrid-net
-
-  reading-consumer:
-    build: .
-    container_name: lumigrid-consumer
-    restart: unless-stopped
-    command: python -m lumigrid.ingestion.consumer
-    environment:
-      REGION_ID: ${REGION_ID:-SOUTH_WEST_FINLAND}
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-lumigrid}:${POSTGRES_PASSWORD:-lumigrid_secret}@postgres:5432/${POSTGRES_DB:-lumigrid_market}
-      TIMESCALE_URL: postgresql+psycopg://${TIMESCALE_USER:-lumigrid}:${TIMESCALE_PASSWORD:-lumigrid_secret}@timescaledb:5432/${TIMESCALE_DB:-lumigrid_readings}
-      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
-    depends_on:
-      kafka:
-        condition: service_healthy
-      init-db:
-        condition: service_completed_successfully
-    networks:
-      - lumigrid-net
-
-  trading-engine:
-    build: .
-    container_name: lumigrid-engine
-    restart: unless-stopped
-    command: python -m lumigrid.trading.main
-    environment:
-      REGION_ID: ${REGION_ID:-SOUTH_WEST_FINLAND}
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-lumigrid}:${POSTGRES_PASSWORD:-lumigrid_secret}@postgres:5432/${POSTGRES_DB:-lumigrid_market}
-      TIMESCALE_URL: postgresql+psycopg://${TIMESCALE_USER:-lumigrid}:${TIMESCALE_PASSWORD:-lumigrid_secret}@timescaledb:5432/${TIMESCALE_DB:-lumigrid_readings}
-      INTERVAL_TIMEOUT_SECONDS: ${INTERVAL_TIMEOUT_SECONDS:-10}
-      DEMO_INTERVAL_SECONDS: ${DEMO_INTERVAL_SECONDS:-5}
-    depends_on:
-      init-db:
-        condition: service_completed_successfully
-    networks:
-      - lumigrid-net
-
-  regional-api:
-    build: .
-    container_name: lumigrid-regional-api
-    restart: unless-stopped
-    command: uvicorn lumigrid.api.regional_app:app --host 0.0.0.0 --port 8000
-    environment:
-      REGION_ID: ${REGION_ID:-SOUTH_WEST_FINLAND}
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-lumigrid}:${POSTGRES_PASSWORD:-lumigrid_secret}@postgres:5432,postgres-standby:5432/${POSTGRES_DB:-lumigrid_market}
-      TIMESCALE_URL: postgresql+psycopg://${TIMESCALE_USER:-lumigrid}:${TIMESCALE_PASSWORD:-lumigrid_secret}@timescaledb:5432,timescaledb-replica:5432/${TIMESCALE_DB:-lumigrid_readings}
-      API_PORT: 8000
-    ports:
-      - "8001:8000"
-    healthcheck:
-      test: ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
-      interval: 5s
-      timeout: 5s
-      retries: 15
-      start_period: 20s
-    depends_on:
-      init-db:
-        condition: service_completed_successfully
-    networks:
-      - lumigrid-net
+      - net-global
+      - net-south-west
+      - net-north
+      - net-south-east
 
   analysis-api:
     build: .
@@ -247,9 +114,14 @@ services:
     restart: unless-stopped
     command: uvicorn lumigrid.api.analysis_app:app --host 0.0.0.0 --port 8000
     environment:
-      REGION_ID: ${REGION_ID:-SOUTH_WEST_FINLAND}
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-lumigrid}:${POSTGRES_PASSWORD:-lumigrid_secret}@postgres:5432/${POSTGRES_DB:-lumigrid_market}
-      TIMESCALE_URL: postgresql+psycopg://${TIMESCALE_USER:-lumigrid}:${TIMESCALE_PASSWORD:-lumigrid_secret}@timescaledb:5432/${TIMESCALE_DB:-lumigrid_readings}
+      ANALYSIS_REGION_DB_URLS:
+        SOUTH_WEST_FINLAND=postgresql+psycopg://lumigrid:lumigrid_secret@postgres-south-west-analysis:5432/lumigrid_market_south_west,
+        NORTH_FINLAND=postgresql+psycopg://lumigrid:lumigrid_secret@postgres-north-analysis:5432/lumigrid_market_north,
+        SOUTH_EAST_FINLAND=postgresql+psycopg://lumigrid:lumigrid_secret@postgres-south-east-analysis:5432/lumigrid_market_south_east
+      ANALYSIS_REGION_TS_URLS:
+        SOUTH_WEST_FINLAND=postgresql+psycopg://lumigrid:lumigrid_secret@timescaledb-south-west-replica:5432/lumigrid_readings_south_west,
+        NORTH_FINLAND=postgresql+psycopg://lumigrid:lumigrid_secret@timescaledb-north-replica:5432/lumigrid_readings_north,
+        SOUTH_EAST_FINLAND=postgresql+psycopg://lumigrid:lumigrid_secret@timescaledb-south-east-replica:5432/lumigrid_readings_south_east
     ports:
       - "8004:8000"
     healthcheck:
@@ -259,10 +131,31 @@ services:
       retries: 15
       start_period: 20s
     depends_on:
-      init-db:
+      init-db-south-west:
         condition: service_completed_successfully
+      postgres-south-west-analysis:
+        condition: service_healthy
+      timescaledb-south-west-replica:
+        condition: service_healthy
+
+      init-db-north:
+        condition: service_completed_successfully
+      postgres-north-analysis:
+        condition: service_healthy
+      timescaledb-north-replica:
+        condition: service_healthy
+
+      init-db-south-east:
+        condition: service_completed_successfully
+      postgres-south-east-analysis:
+        condition: service_healthy
+      timescaledb-south-east-replica:
+        condition: service_healthy
     networks:
-      - lumigrid-net
+      - net-global
+      - net-south-west
+      - net-north
+      - net-south-east
 
   global-api:
     build: .
@@ -270,8 +163,8 @@ services:
     restart: unless-stopped
     command: uvicorn lumigrid.api.global_app:app --host 0.0.0.0 --port 8000
     environment:
-      GLOBAL_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-lumigrid}:${POSTGRES_PASSWORD:-lumigrid_secret}@postgres-global:5432/lumigrid_global
-      REGION_API_URLS: ${REGION_ID:-SOUTH_WEST_FINLAND}=http://regional-api:8000
+      GLOBAL_DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-global:5432,postgres-global-standby:5432/lumigrid_global
+      REGION_API_URLS: SOUTH_WEST_FINLAND=http://api-south-west:8000,NORTH_FINLAND=http://api-north:8000,SOUTH_EAST_FINLAND=http://api-south-east:8000
       ANALYSIS_API_URL: http://analysis-api:8000
       JWT_SECRET: ${JWT_SECRET:-lumigrid-mockup-dev-secret}
     ports:
@@ -283,40 +176,771 @@ services:
       retries: 15
       start_period: 20s
     depends_on:
-      init-db:
+      init-global-db:
         condition: service_completed_successfully
-      regional-api:
+      api-south-west:
+        condition: service_healthy
+      api-north:
+        condition: service_healthy
+      api-south-east:
         condition: service_healthy
       analysis-api:
         condition: service_healthy
     networks:
-      - lumigrid-net
+      - net-global
 
-  test:
-    build: .
-    container_name: lumigrid-test
-    restart: "no"
-    command: pytest -q
+  # ============================================================================
+  # REGION 1: SOUTH_WEST_FINLAND
+  # ============================================================================
+  postgres-south-west:                      # EAGER primary
+    image: postgres:16-alpine
+    container_name: lumigrid-pg-south-west
+    restart: unless-stopped
+    command: *pg-eager-command
     environment:
-      REGION_ID: ${REGION_ID:-SOUTH_WEST_FINLAND}
-      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-lumigrid}:${POSTGRES_PASSWORD:-lumigrid_secret}@postgres:5432/${POSTGRES_DB:-lumigrid_market}
-      TIMESCALE_URL: postgresql+psycopg://${TIMESCALE_USER:-lumigrid}:${TIMESCALE_PASSWORD:-lumigrid_secret}@timescaledb:5432/${TIMESCALE_DB:-lumigrid_readings}
-      GLOBAL_DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-lumigrid}:${POSTGRES_PASSWORD:-lumigrid_secret}@postgres-global:5432/lumigrid_global
-      KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+      <<: *pg-env
+      POSTGRES_DB: lumigrid_market_south_west
+    ports: ["5441:5432"]
+    volumes:
+      - pg_data_south_west:/var/lib/postgresql/data
+      - ./docker/postgres/primary/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+      - ./docker/postgres/primary/01-replication-user.sh:/docker-entrypoint-initdb.d/01-replication-user.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h localhost -U lumigrid -d lumigrid_market_south_west"]
+      interval: 5s
+      timeout: 5s
+      retries: 25
+      start_period: 40s
+    networks: [net-south-west]
+
+  postgres-south-west-standby:              # asynchronous streaming standby
+    image: postgres:16-alpine
+    <<: *pg-standby
+    container_name: lumigrid-pg-south-west-standby
+    environment:
+      <<: *pg-env
+      PGDATA: /var/lib/postgresql/data
+      POSTGRES_DB: lumigrid_market_south_west
+      PRIMARY_HOST: postgres-south-west
+      STANDBY_NAME: failover_standby
+    ports: ["5443:5432"]
+    volumes:
+      - pg_standby_south_west:/var/lib/postgresql/data
+      - ./docker/postgres/standby/start-standby.sh:/usr/local/bin/start-standby.sh:ro
     depends_on:
-      kafka:
+      postgres-south-west: { condition: service_healthy }
+    healthcheck: *pg-standby-health
+    networks: [net-south-west]
+
+  postgres-south-west-analysis:             # async read-only Analysis replica
+    image: postgres:16-alpine
+    <<: *pg-standby
+    container_name: lumigrid-pg-south-west-analysis
+    environment:
+      <<: *pg-env
+      PGDATA: /var/lib/postgresql/data
+      POSTGRES_DB: lumigrid_market_south_west
+      PRIMARY_HOST: postgres-south-west
+      STANDBY_NAME: analysis_replica
+      STANDBY_EXTRA_OPTS: "-c hot_standby_feedback=on -c max_standby_streaming_delay=60s"
+    ports: ["5444:5432"]
+    volumes:
+      - pg_analysis_south_west:/var/lib/postgresql/data
+      - ./docker/postgres/standby/start-standby.sh:/usr/local/bin/start-standby.sh:ro
+    depends_on:
+      postgres-south-west: { condition: service_healthy }
+    healthcheck: *pg-standby-health
+    networks: [net-south-west]
+
+  timescaledb-south-west:                   # LAZY primary
+    image: timescale/timescaledb:latest-pg16
+    container_name: lumigrid-ts-south-west
+    restart: unless-stopped
+    command: *pg-lazy-command
+    environment:
+      <<: *pg-env
+      POSTGRES_DB: lumigrid_readings_south_west
+      TS_TUNE_MEMORY: 256MB
+      TS_TUNE_NUM_CPUS: "1"
+    ports: ["5442:5432"]
+    volumes:
+      - ts_data_south_west:/var/lib/postgresql/data
+      - ./docker/postgres/primary/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+      - ./docker/postgres/primary/01-replication-user.sh:/docker-entrypoint-initdb.d/01-replication-user.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h localhost -U lumigrid -d lumigrid_readings_south_west"]
+      interval: 5s
+      timeout: 5s
+      retries: 25
+      start_period: 60s
+    networks: [net-south-west]
+
+  timescaledb-south-west-replica:           # async replica (failover + Analysis)
+    image: timescale/timescaledb:latest-pg16
+    <<: *pg-standby
+    container_name: lumigrid-ts-south-west-replica
+    environment:
+      <<: *pg-env
+      PGDATA: /var/lib/postgresql/data
+      POSTGRES_DB: lumigrid_readings_south_west
+      PRIMARY_HOST: timescaledb-south-west
+      STANDBY_NAME: readings_replica
+      STANDBY_EXTRA_OPTS: "-c hot_standby_feedback=on -c max_standby_streaming_delay=60s"
+    ports: ["5445:5432"]
+    volumes:
+      - ts_replica_south_west:/var/lib/postgresql/data
+      - ./docker/postgres/standby/start-standby.sh:/usr/local/bin/start-standby.sh:ro
+    depends_on:
+      timescaledb-south-west: { condition: service_healthy }
+    healthcheck: *pg-standby-health
+    networks: [net-south-west]
+
+  kafka-south-west:
+    image: apache/kafka:3.8.0
+    container_name: lumigrid-kafka-south-west
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,PLAINTEXT_HOST://:9095
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-south-west:9092,PLAINTEXT_HOST://localhost:9095
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-south-west:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 1
+      KAFKA_HEAP_OPTS: "-Xmx384m -Xms128m"
+    ports:
+      - "9095:9095"
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost 9092 || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 30s
+    networks:
+      - net-south-west
+
+  init-db-south-west:
+    build: .
+    container_name: lumigrid-init-south-west
+    command: >
+      sh -c "
+        alembic -c backend/alembic-regional.ini upgrade head &&
+        alembic -c backend/alembic-readings.ini upgrade head &&
+        python -m scripts.seed.regional --region SOUTH_WEST_FINLAND &&
+        python -m scripts.seed.readings
+      "
+    environment:
+      REGION_ID: SOUTH_WEST_FINLAND
+      ENFORCE_REGION_FRAGMENT: "1"
+      DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-south-west:5432/lumigrid_market_south_west
+      TIMESCALE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@timescaledb-south-west:5432/lumigrid_readings_south_west
+    depends_on:
+      postgres-south-west:
         condition: service_healthy
-      init-db:
+      timescaledb-south-west:
+        condition: service_healthy
+      postgres-south-west-standby:
+        condition: service_healthy
+    networks:
+      - net-south-west
+
+  simulator-south-west:
+    build: .
+    container_name: lumigrid-sim-south-west
+    restart: unless-stopped
+    command: python -m lumigrid.simulator.main
+    environment:
+      REGION_ID: SOUTH_WEST_FINLAND
+      DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-south-west:5432,postgres-south-west-standby:5432/lumigrid_market_south_west
+      TIMESCALE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@timescaledb-south-west:5432,timescaledb-south-west-replica:5432/lumigrid_readings_south_west
+      KAFKA_BOOTSTRAP_SERVERS: kafka-south-west:9092
+      SIMULATION_MODE: DEMO
+      DEMO_INTERVAL_SECONDS: 5
+    depends_on:
+      kafka-south-west:
+        condition: service_healthy
+      init-db-south-west:
         condition: service_completed_successfully
     networks:
-      - lumigrid-net
+      - net-south-west
+
+  consumer-south-west:
+    build: .
+    container_name: lumigrid-cons-south-west
+    restart: unless-stopped
+    command: python -m lumigrid.ingestion.consumer
+    environment:
+      REGION_ID: SOUTH_WEST_FINLAND
+      DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-south-west:5432,postgres-south-west-standby:5432/lumigrid_market_south_west
+      TIMESCALE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@timescaledb-south-west:5432,timescaledb-south-west-replica:5432/lumigrid_readings_south_west
+      KAFKA_BOOTSTRAP_SERVERS: kafka-south-west:9092
+    depends_on:
+      kafka-south-west:
+        condition: service_healthy
+      init-db-south-west:
+        condition: service_completed_successfully
+    networks:
+      - net-south-west
+
+  engine-south-west:
+    build: .
+    container_name: lumigrid-eng-south-west
+    restart: unless-stopped
+    command: python -m lumigrid.trading.main
+    environment:
+      REGION_ID: SOUTH_WEST_FINLAND
+      DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-south-west:5432,postgres-south-west-standby:5432/lumigrid_market_south_west
+      TIMESCALE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@timescaledb-south-west:5432,timescaledb-south-west-replica:5432/lumigrid_readings_south_west
+      INTERVAL_TIMEOUT_SECONDS: 10
+      DEMO_INTERVAL_SECONDS: 5
+    depends_on:
+      init-db-south-west:
+        condition: service_completed_successfully
+    networks:
+      - net-south-west
+
+  api-south-west:
+    build: .
+    container_name: lumigrid-api-south-west
+    restart: unless-stopped
+    command: uvicorn lumigrid.api.regional_app:app --host 0.0.0.0 --port 8000
+    environment:
+      REGION_ID: SOUTH_WEST_FINLAND
+      DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-south-west:5432,postgres-south-west-standby:5432/lumigrid_market_south_west
+      TIMESCALE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@timescaledb-south-west:5432,timescaledb-south-west-replica:5432/lumigrid_readings_south_west
+      API_PORT: 8000
+    ports:
+      - "8001:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 20s
+    depends_on:
+      init-db-south-west:
+        condition: service_completed_successfully
+    networks:
+      - net-south-west
+      - net-global
+
+  # ============================================================================
+  # REGION 2: NORTH_FINLAND
+  # ============================================================================
+  postgres-north:                      # EAGER primary
+    image: postgres:16-alpine
+    container_name: lumigrid-pg-north
+    restart: unless-stopped
+    command: *pg-eager-command
+    environment:
+      <<: *pg-env
+      POSTGRES_DB: lumigrid_market_north
+    ports: ["5451:5432"]
+    volumes:
+      - pg_data_north:/var/lib/postgresql/data
+      - ./docker/postgres/primary/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+      - ./docker/postgres/primary/01-replication-user.sh:/docker-entrypoint-initdb.d/01-replication-user.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h localhost -U lumigrid -d lumigrid_market_north"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 40s
+    networks: [net-north]
+
+  postgres-north-standby:              # asynchronous streaming standby
+    image: postgres:16-alpine
+    <<: *pg-standby
+    container_name: lumigrid-pg-north-standby
+    environment:
+      <<: *pg-env
+      PGDATA: /var/lib/postgresql/data
+      POSTGRES_DB: lumigrid_market_north
+      PRIMARY_HOST: postgres-north
+      STANDBY_NAME: failover_standby
+    ports: ["5453:5432"]
+    volumes:
+      - pg_standby_north:/var/lib/postgresql/data
+      - ./docker/postgres/standby/start-standby.sh:/usr/local/bin/start-standby.sh:ro
+    depends_on:
+      postgres-north: { condition: service_healthy }
+    healthcheck: *pg-standby-health
+    networks: [net-north]
+
+  postgres-north-analysis:             # async read-only Analysis replica
+    image: postgres:16-alpine
+    <<: *pg-standby
+    container_name: lumigrid-pg-north-analysis
+    environment:
+      <<: *pg-env
+      PGDATA: /var/lib/postgresql/data
+      POSTGRES_DB: lumigrid_market_north
+      PRIMARY_HOST: postgres-north
+      STANDBY_NAME: analysis_replica
+      STANDBY_EXTRA_OPTS: "-c hot_standby_feedback=on -c max_standby_streaming_delay=60s"
+    ports: ["5454:5432"]
+    volumes:
+      - pg_analysis_north:/var/lib/postgresql/data
+      - ./docker/postgres/standby/start-standby.sh:/usr/local/bin/start-standby.sh:ro
+    depends_on:
+      postgres-north: { condition: service_healthy }
+    healthcheck: *pg-standby-health
+    networks: [net-north]
+
+  timescaledb-north:                   # LAZY primary
+    image: timescale/timescaledb:latest-pg16
+    container_name: lumigrid-ts-north
+    restart: unless-stopped
+    command: *pg-lazy-command
+    environment:
+      <<: *pg-env
+      POSTGRES_DB: lumigrid_readings_north
+      TS_TUNE_MEMORY: 256MB
+      TS_TUNE_NUM_CPUS: "1"
+    ports: ["5452:5432"]
+    volumes:
+      - ts_data_north:/var/lib/postgresql/data
+      - ./docker/postgres/primary/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+      - ./docker/postgres/primary/01-replication-user.sh:/docker-entrypoint-initdb.d/01-replication-user.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h localhost -U lumigrid -d lumigrid_readings_north"]
+      interval: 5s
+      timeout: 5s
+      retries: 25
+      start_period: 60s
+    networks: [net-north]
+
+  timescaledb-north-replica:           # async replica (failover + Analysis)
+    image: timescale/timescaledb:latest-pg16
+    <<: *pg-standby
+    container_name: lumigrid-ts-north-replica
+    environment:
+      <<: *pg-env
+      PGDATA: /var/lib/postgresql/data
+      POSTGRES_DB: lumigrid_readings_north
+      PRIMARY_HOST: timescaledb-north
+      STANDBY_NAME: readings_replica
+      STANDBY_EXTRA_OPTS: "-c hot_standby_feedback=on -c max_standby_streaming_delay=60s"
+    ports: ["5455:5432"]
+    volumes:
+      - ts_replica_north:/var/lib/postgresql/data
+      - ./docker/postgres/standby/start-standby.sh:/usr/local/bin/start-standby.sh:ro
+    depends_on:
+      timescaledb-north: { condition: service_healthy }
+    healthcheck: *pg-standby-health
+    networks: [net-north]
+
+  kafka-north:
+    image: apache/kafka:3.8.0
+    container_name: lumigrid-kafka-north
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,PLAINTEXT_HOST://:9096
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-north:9092,PLAINTEXT_HOST://localhost:9096
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-north:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 1
+      KAFKA_HEAP_OPTS: "-Xmx384m -Xms128m"
+    ports:
+      - "9096:9096"
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost 9092 || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 30s
+    networks:
+      - net-north
+
+  init-db-north:
+    build: .
+    container_name: lumigrid-init-north
+    command: >
+      sh -c "
+        alembic -c backend/alembic-regional.ini upgrade head &&
+        alembic -c backend/alembic-readings.ini upgrade head &&
+        python -m scripts.seed.regional --region NORTH_FINLAND &&
+        python -m scripts.seed.readings
+      "
+    environment:
+      REGION_ID: NORTH_FINLAND
+      ENFORCE_REGION_FRAGMENT: "1"
+      DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-north:5432/lumigrid_market_north
+      TIMESCALE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@timescaledb-north:5432/lumigrid_readings_north
+    depends_on:
+      postgres-north:
+        condition: service_healthy
+      timescaledb-north:
+        condition: service_healthy
+      postgres-north-standby:
+        condition: service_healthy
+    networks:
+      - net-north
+
+  simulator-north:
+    build: .
+    container_name: lumigrid-sim-north
+    restart: unless-stopped
+    command: python -m lumigrid.simulator.main
+    environment:
+      REGION_ID: NORTH_FINLAND
+      DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-north:5432,postgres-north-standby:5432/lumigrid_market_north
+      TIMESCALE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@timescaledb-north:5432,timescaledb-north-replica:5432/lumigrid_readings_north
+      KAFKA_BOOTSTRAP_SERVERS: kafka-north:9092
+      SIMULATION_MODE: DEMO
+      DEMO_INTERVAL_SECONDS: 5
+    depends_on:
+      kafka-north:
+        condition: service_healthy
+      init-db-north:
+        condition: service_completed_successfully
+    networks:
+      - net-north
+
+  consumer-north:
+    build: .
+    container_name: lumigrid-cons-north
+    restart: unless-stopped
+    command: python -m lumigrid.ingestion.consumer
+    environment:
+      REGION_ID: NORTH_FINLAND
+      DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-north:5432,postgres-north-standby:5432/lumigrid_market_north
+      TIMESCALE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@timescaledb-north:5432,timescaledb-north-replica:5432/lumigrid_readings_north
+      KAFKA_BOOTSTRAP_SERVERS: kafka-north:9092
+    depends_on:
+      kafka-north:
+        condition: service_healthy
+      init-db-north:
+        condition: service_completed_successfully
+    networks:
+      - net-north
+
+  engine-north:
+    build: .
+    container_name: lumigrid-eng-north
+    restart: unless-stopped
+    command: python -m lumigrid.trading.main
+    environment:
+      REGION_ID: NORTH_FINLAND
+      DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-north:5432,postgres-north-standby:5432/lumigrid_market_north
+      TIMESCALE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@timescaledb-north:5432,timescaledb-north-replica:5432/lumigrid_readings_north
+      INTERVAL_TIMEOUT_SECONDS: 10
+      DEMO_INTERVAL_SECONDS: 5
+    depends_on:
+      init-db-north:
+        condition: service_completed_successfully
+    networks:
+      - net-north
+
+  api-north:
+    build: .
+    container_name: lumigrid-api-north
+    restart: unless-stopped
+    command: uvicorn lumigrid.api.regional_app:app --host 0.0.0.0 --port 8000
+    environment:
+      REGION_ID: NORTH_FINLAND
+      DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-north:5432,postgres-north-standby:5432/lumigrid_market_north
+      TIMESCALE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@timescaledb-north:5432,timescaledb-north-replica:5432/lumigrid_readings_north
+      API_PORT: 8000
+    ports:
+      - "8002:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 20s
+    depends_on:
+      init-db-north:
+        condition: service_completed_successfully
+    networks:
+      - net-north
+      - net-global
+
+  # ============================================================================
+  # REGION 3: SOUTH_EAST_FINLAND
+  # ============================================================================
+  postgres-south-east:                      # EAGER primary
+    image: postgres:16-alpine
+    container_name: lumigrid-pg-south-east
+    restart: unless-stopped
+    command: *pg-eager-command
+    environment:
+      <<: *pg-env
+      POSTGRES_DB: lumigrid_market_south_east
+    ports: ["5461:5432"]
+    volumes:
+      - pg_data_south_east:/var/lib/postgresql/data
+      - ./docker/postgres/primary/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+      - ./docker/postgres/primary/01-replication-user.sh:/docker-entrypoint-initdb.d/01-replication-user.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h localhost -U lumigrid -d lumigrid_market_south_east"]
+      interval: 5s
+      timeout: 5s
+      retries: 25
+      start_period: 40s
+    networks: [net-south-east]
+
+  postgres-south-east-standby:              # asynchronous streaming standby
+    image: postgres:16-alpine
+    <<: *pg-standby
+    container_name: lumigrid-pg-south-east-standby
+    environment:
+      <<: *pg-env
+      PGDATA: /var/lib/postgresql/data
+      POSTGRES_DB: lumigrid_market_south_east
+      PRIMARY_HOST: postgres-south-east
+      STANDBY_NAME: failover_standby
+    ports: ["5463:5432"]
+    volumes:
+      - pg_standby_south_east:/var/lib/postgresql/data
+      - ./docker/postgres/standby/start-standby.sh:/usr/local/bin/start-standby.sh:ro
+    depends_on:
+      postgres-south-east: { condition: service_healthy }
+    healthcheck: *pg-standby-health
+    networks: [net-south-east]
+
+  postgres-south-east-analysis:             # async read-only Analysis replica
+    image: postgres:16-alpine
+    <<: *pg-standby
+    container_name: lumigrid-pg-south-east-analysis
+    environment:
+      <<: *pg-env
+      PGDATA: /var/lib/postgresql/data
+      POSTGRES_DB: lumigrid_market_south_east
+      PRIMARY_HOST: postgres-south-east
+      STANDBY_NAME: analysis_replica
+      STANDBY_EXTRA_OPTS: "-c hot_standby_feedback=on -c max_standby_streaming_delay=60s"
+    ports: ["5464:5432"]
+    volumes:
+      - pg_analysis_south_east:/var/lib/postgresql/data
+      - ./docker/postgres/standby/start-standby.sh:/usr/local/bin/start-standby.sh:ro
+    depends_on:
+      postgres-south-east: { condition: service_healthy }
+    healthcheck: *pg-standby-health
+    networks: [net-south-east]
+
+  timescaledb-south-east:                   # LAZY primary
+    image: timescale/timescaledb:latest-pg16
+    container_name: lumigrid-ts-south-east
+    restart: unless-stopped
+    command: *pg-lazy-command
+    environment:
+      <<: *pg-env
+      POSTGRES_DB: lumigrid_readings_south_east
+      TS_TUNE_MEMORY: 256MB
+      TS_TUNE_NUM_CPUS: "1"
+    ports: ["5462:5432"]
+    volumes:
+      - ts_data_south_east:/var/lib/postgresql/data
+      - ./docker/postgres/primary/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
+      - ./docker/postgres/primary/01-replication-user.sh:/docker-entrypoint-initdb.d/01-replication-user.sh:ro
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h localhost -U lumigrid -d lumigrid_readings_south_east"]
+      interval: 5s
+      timeout: 5s
+      retries: 25
+      start_period: 60s
+    networks: [net-south-east]
+
+  timescaledb-south-east-replica:           # async replica (failover + Analysis)
+    image: timescale/timescaledb:latest-pg16
+    <<: *pg-standby
+    container_name: lumigrid-ts-south-east-replica
+    environment:
+      <<: *pg-env
+      PGDATA: /var/lib/postgresql/data
+      POSTGRES_DB: lumigrid_readings_south_east
+      PRIMARY_HOST: timescaledb-south-east
+      STANDBY_NAME: readings_replica
+      STANDBY_EXTRA_OPTS: "-c hot_standby_feedback=on -c max_standby_streaming_delay=60s"
+    ports: ["5465:5432"]
+    volumes:
+      - ts_replica_south_east:/var/lib/postgresql/data
+      - ./docker/postgres/standby/start-standby.sh:/usr/local/bin/start-standby.sh:ro
+    depends_on:
+      timescaledb-south-east: { condition: service_healthy }
+    healthcheck: *pg-standby-health
+    networks: [net-south-east]
+
+  kafka-south-east:
+    image: apache/kafka:3.8.0
+    container_name: lumigrid-kafka-south-east
+    restart: unless-stopped
+    environment:
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093,PLAINTEXT_HOST://:9097
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka-south-east:9092,PLAINTEXT_HOST://localhost:9097
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: PLAINTEXT:PLAINTEXT,CONTROLLER:PLAINTEXT,PLAINTEXT_HOST:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka-south-east:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_GROUP_INITIAL_REBALANCE_DELAY_MS: 0
+      KAFKA_NUM_PARTITIONS: 1
+      KAFKA_HEAP_OPTS: "-Xmx384m -Xms128m"
+    ports:
+      - "9097:9097"
+    healthcheck:
+      test: ["CMD-SHELL", "nc -z localhost 9092 || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 24
+      start_period: 30s
+    networks:
+      - net-south-east
+
+  init-db-south-east:
+    build: .
+    container_name: lumigrid-init-south-east
+    command: >
+      sh -c "
+        alembic -c backend/alembic-regional.ini upgrade head &&
+        alembic -c backend/alembic-readings.ini upgrade head &&
+        python -m scripts.seed.regional --region SOUTH_EAST_FINLAND &&
+        python -m scripts.seed.readings
+      "
+    environment:
+      REGION_ID: SOUTH_EAST_FINLAND
+      ENFORCE_REGION_FRAGMENT: "1"
+      DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-south-east:5432/lumigrid_market_south_east
+      TIMESCALE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@timescaledb-south-east:5432/lumigrid_readings_south_east
+    depends_on:
+      postgres-south-east:
+        condition: service_healthy
+      timescaledb-south-east:
+        condition: service_healthy
+      postgres-south-east-standby:
+        condition: service_healthy
+    networks:
+      - net-south-east
+
+  simulator-south-east:
+    build: .
+    container_name: lumigrid-sim-south-east
+    restart: unless-stopped
+    command: python -m lumigrid.simulator.main
+    environment:
+      REGION_ID: SOUTH_EAST_FINLAND
+      DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-south-east:5432,postgres-south-east-standby:5432/lumigrid_market_south_east
+      TIMESCALE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@timescaledb-south-east:5432,timescaledb-south-east-replica:5432/lumigrid_readings_south_east
+      KAFKA_BOOTSTRAP_SERVERS: kafka-south-east:9092
+      SIMULATION_MODE: DEMO
+      DEMO_INTERVAL_SECONDS: 5
+    depends_on:
+      kafka-south-east:
+        condition: service_healthy
+      init-db-south-east:
+        condition: service_completed_successfully
+    networks:
+      - net-south-east
+
+  consumer-south-east:
+    build: .
+    container_name: lumigrid-cons-south-east
+    restart: unless-stopped
+    command: python -m lumigrid.ingestion.consumer
+    environment:
+      REGION_ID: SOUTH_EAST_FINLAND
+      DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-south-east:5432,postgres-south-east-standby:5432/lumigrid_market_south_east
+      TIMESCALE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@timescaledb-south-east:5432,timescaledb-south-east-replica:5432/lumigrid_readings_south_east
+      KAFKA_BOOTSTRAP_SERVERS: kafka-south-east:9092
+    depends_on:
+      kafka-south-east:
+        condition: service_healthy
+      init-db-south-east:
+        condition: service_completed_successfully
+    networks:
+      - net-south-east
+
+  engine-south-east:
+    build: .
+    container_name: lumigrid-eng-south-east
+    restart: unless-stopped
+    command: python -m lumigrid.trading.main
+    environment:
+      REGION_ID: SOUTH_EAST_FINLAND
+      DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-south-east:5432,postgres-south-east-standby:5432/lumigrid_market_south_east
+      TIMESCALE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@timescaledb-south-east:5432,timescaledb-south-east-replica:5432/lumigrid_readings_south_east
+      INTERVAL_TIMEOUT_SECONDS: 10
+      DEMO_INTERVAL_SECONDS: 5
+    depends_on:
+      init-db-south-east:
+        condition: service_completed_successfully
+    networks:
+      - net-south-east
+
+  api-south-east:
+    build: .
+    container_name: lumigrid-api-south-east
+    restart: unless-stopped
+    command: uvicorn lumigrid.api.regional_app:app --host 0.0.0.0 --port 8000
+    environment:
+      REGION_ID: SOUTH_EAST_FINLAND
+      DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-south-east:5432,postgres-south-east-standby:5432/lumigrid_market_south_east
+      TIMESCALE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@timescaledb-south-east:5432,timescaledb-south-east-replica:5432/lumigrid_readings_south_east
+      API_PORT: 8000
+    ports:
+      - "8003:8000"
+    healthcheck:
+      test: ["CMD-SHELL", "curl -f http://localhost:8000/health || exit 1"]
+      interval: 5s
+      timeout: 5s
+      retries: 15
+      start_period: 20s
+    depends_on:
+      init-db-south-east:
+        condition: service_completed_successfully
+    networks:
+      - net-south-east
+      - net-global
 
 volumes:
-  postgres_global_data:
-  postgres_data:
-  postgres_standby_data:
-  timescaledb_data:
+  # Global database
+  pg_data_global:
+  pg_standby_global:
+
+  # South-West Finland
+  pg_data_south_west:
+  pg_standby_south_west:
+  pg_analysis_south_west:
+  ts_data_south_west:
+  ts_replica_south_west:
+
+  # North Finland
+  pg_data_north:
+  pg_standby_north:
+  pg_analysis_north:
+  ts_data_north:
+  ts_replica_north:
+
+  # South-East Finland
+  pg_data_south_east:
+  pg_standby_south_east:
+  pg_analysis_south_east:
+  ts_data_south_east:
+  ts_replica_south_east:
 
 networks:
-  lumigrid-net:
+  net-global:
+    driver: bridge
+  net-south-west:
+    driver: bridge
+  net-north:
+    driver: bridge
+  net-south-east:
     driver: bridge

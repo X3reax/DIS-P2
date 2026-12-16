@@ -1,6 +1,6 @@
 """Check that the regional fragments are correct (completeness, disjointness, reconstruction).
 
-    docker compose -f compose.multiregion.yaml run --rm init-global-db \
+    docker compose run --rm init-global-db \
         python -m scripts.ops.verify_fragmentation
 """
 import os
