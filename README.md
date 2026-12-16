@@ -156,6 +156,10 @@ each also has one mandatory meter.
 
 - **Replication:** PostgreSQL streaming replication is asynchronous for all tables. The design asks for synchronous (eager) replication on some tables. The prototype does not configure `synchronous_standby_names`. Justification: prototype scope; analytics reads tolerate seconds of lag; it trades consistency for simplicity and availability in a single-machine demo.
 - **Database separation:** the market PostgreSQL per region is a single database, not separate databases for participants, installations/devices and orders/trades. Justification: prototype scope; logical separation is kept at schema/table level.
+- **Solar production:** the profile has no seasonal variation or latitude-based adjustment.
+- **Wind production:** the profile is generic and smoothed, not driven by local weather.
+- **Consumption:** household profiles do not include seasonal heating demand.
+- **Batteries:** stored energy is modeled, but charge and discharge power limits are not.
 
 ## Tests
 
