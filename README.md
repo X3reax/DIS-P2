@@ -77,12 +77,11 @@ The password for all demo accounts is `password123`.
 
 | User | Region | Devices |
 | --- | --- | --- |
-| Johannes Virtanen (`johannes.virtanen@lumigrid.fi`) | South-West Finland | Meter, generator (Other), battery |
 | Olavi Mäkinen (`olavi.makinen@lumigrid.fi`) | North Finland | Meter, battery |
 | Juhani Korhonen (`juhani.korhonen@lumigrid.fi`) | South-East Finland | Meter, wind generator, battery |
 | Matteo Vellei (`matteo.vellei@lumigrid.fi`) | South-West Finland | Meter, solar generator, battery |
-| Andrea Laisa (`andrea.laisa@lumigrid.fi`) | South-West Finland | Meter, wind generator, battery |
-| Antonio Oliva (`antonio.oliva@lumigrid.fi`) | South-West Finland | Meter, solar generator, battery |
+| Andrea Laisa (`andrea.laisa@lumigrid.fi`) | North Finland | Meter, wind generator, battery |
+| Antonio Oliva (`antonio.oliva@lumigrid.fi`) | South-East Finland | Meter, solar generator, battery |
 | Simon Ihrig (`simon.ihrig@lumigrid.fi`) | South-West Finland | Meter |
 
 You can also create a new participant from the sign-in screen.
@@ -140,19 +139,27 @@ PostgreSQL standbys stream WAL asynchronously; commits do not wait for them, and
 automatic failover is not configured.
 
 The deterministic seed creates 0–4 optional resources per generated participant
-(meters are separate). With seed 42, the generated resource counts are:
+(meters are separate); every non-empty installation has a generator. Generators
+are 3–10 kW, batteries are 5–15 kWh, and prices remain €0.05–€0.25/kWh. Sources
+are solar/wind, weighted 70/30 solar/wind in South-West and South-East Finland
+and 30/70 in North Finland. With seed 42, the generated resource counts are:
 
 - South-East: 2/3/4/0/4/4/2/2/1/3
 - South-West: 2/3/1/3/2/3/2/0/0/3
 - North: 1/3/1/2/4/4/0/3/4/3
 
-The four featured South-West participants have fixed optional resource counts
-of 2/2/2/0, respectively; each also has one mandatory meter.
+The featured participants have fixed optional resource counts of 2/2 in
+South-West (Matteo and Simon), 2 in North (Andrea), and 2 in South-East (Antonio);
+each also has one mandatory meter.
 
 ## Known simplifications
 
 - **Replication:** PostgreSQL streaming replication is asynchronous for all tables. The design asks for synchronous (eager) replication on some tables. The prototype does not configure `synchronous_standby_names`. Justification: prototype scope; analytics reads tolerate seconds of lag; it trades consistency for simplicity and availability in a single-machine demo.
 - **Database separation:** the market PostgreSQL per region is a single database, not separate databases for participants, installations/devices and orders/trades. Justification: prototype scope; logical separation is kept at schema/table level.
+- **Solar production:** the profile has no seasonal variation or latitude-based adjustment.
+- **Wind production:** the profile is generic and smoothed, not driven by local weather.
+- **Consumption:** household profiles do not include seasonal heating demand.
+- **Batteries:** stored energy is modeled, but charge and discharge power limits are not.
 
 ## Tests
 

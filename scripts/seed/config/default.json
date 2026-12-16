@@ -44,7 +44,7 @@
       {
         "name": "Andrea Laisa",
         "email": "andrea.laisa@lumigrid.fi",
-        "region_id": "SOUTH_WEST_FINLAND",
+        "region_id": "NORTH_FINLAND",
         "resources": [
           {
             "device_type": "GENERATOR",
@@ -63,7 +63,7 @@
       {
         "name": "Antonio Oliva",
         "email": "antonio.oliva@lumigrid.fi",
-        "region_id": "SOUTH_WEST_FINLAND",
+        "region_id": "SOUTH_EAST_FINLAND",
         "resources": [
           {
             "device_type": "GENERATOR",

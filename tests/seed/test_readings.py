@@ -8,6 +8,7 @@ import pytest
 
 from scripts.seed import readings as readings_seed
 from lumigrid.models import DeviceType, EnergySource
+from lumigrid.simulator.profiles import local_hour
 from scripts.seed.readings import (
     generate_readings,
     get_interval_window,
@@ -171,10 +172,18 @@ def test_solar_generator_has_no_night_production():
 
     night_readings = [
         item for item in generator_readings
-        if not 6 <= (item.interval_start.hour + 2) % 24 <= 20
+        if not 6 <= local_hour(item.interval_start) <= 20
     ]
 
     assert all(item.produced_kwh == 0 for item in night_readings)
+
+
+def test_local_hour_uses_helsinki_summer_and_winter_offsets():
+    winter_noon_utc = datetime(2026, 1, 15, 12, 0, tzinfo=timezone.utc)
+    summer_noon_utc = datetime(2026, 7, 15, 12, 0, tzinfo=timezone.utc)
+
+    assert local_hour(winter_noon_utc) == 14
+    assert local_hour(summer_noon_utc) == 15
 
 
 def test_generator_does_not_exceed_maximum_power():

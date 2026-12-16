@@ -136,6 +136,18 @@ def calculate_participant_position(
 
         # 3. Battery storage
         elif device.device_type == DeviceType.BATTERY:
+            if reading.consumed_kwh < 0:
+                return ParticipantPosition(
+                    participant_id=participant_id,
+                    region_id=region_id,
+                    interval_start=interval_start,
+                    buy_enabled=buy_enabled,
+                    sell_enabled=sell_enabled,
+                    is_valid=False,
+                    validation_error=f"Negative consumption on battery {device.id}",
+                )
+            total_consumption += round_energy(reading.consumed_kwh)
+
             if reading.discharged_kwh < 0:
                 return ParticipantPosition(
                     participant_id=participant_id,

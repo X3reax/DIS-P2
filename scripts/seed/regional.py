@@ -4,6 +4,7 @@
 import argparse
 import logging
 from decimal import Decimal
+from random import Random
 
 from sqlalchemy import delete, select
 
@@ -159,6 +160,12 @@ def seed_installations(session, participants: list, numbers: list, config: dict,
         resource_count = random_integer(
             rng, resource_min, resource_max
         )
+        resource_types = (
+            ["GENERATOR"]
+            + [random_resource_type(rng) for _ in range(resource_count - 1)]
+            if resource_count
+            else []
+        )
 
         total_capacity = Decimal("0")
         total_production = Decimal("0")
@@ -166,17 +173,19 @@ def seed_installations(session, participants: list, numbers: list, config: dict,
         generator_count = 0
         battery_count = 0
 
-        for _ in range(resource_count):
-            resource_type = random_resource_type(rng)
+        for resource_type in resource_types:
             new_device_id = device_id(number, slot)
 
             if resource_type == "GENERATOR":
                 generator_count += 1
 
                 energy_source = EnergySource(
-                    random_energy_source(rng)
+                    random_energy_source(
+                        Random(f"lumigrid-energy-source:{seed}:{number}:{slot}"),
+                        participant.region_id,
+                    )
                 )
-                production = random_decimal(rng, 1, 10)
+                production = random_decimal(rng, 3, 10)
                 capacity = None
                 price = random_decimal(rng, 0.05, 0.25)
 
@@ -189,7 +198,7 @@ def seed_installations(session, participants: list, numbers: list, config: dict,
 
                 energy_source = None
                 production = None
-                capacity = random_decimal(rng, 5, 30)
+                capacity = random_decimal(rng, 5, 15)
                 price = None
 
                 # Keep the total capacity of the installation consistent
