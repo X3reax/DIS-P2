@@ -25,11 +25,15 @@ logger = logging.getLogger("simulator")
 RUNNING = True
 
 
-class ReadingEventSerializer(Serializer):
-    """Serialize reading events as UTF-8 JSON."""
+_UNSET = object()
 
-    def serialize(self, topic: str, headers: List[Tuple[str, bytes]], data: Any) -> bytes:
-        return json.dumps(data).encode("utf-8")
+
+class ReadingEventSerializer(Serializer):
+    """Serialize reading events as UTF-8 JSON (compatible with kafka-python and kafka-python-ng)."""
+
+    def serialize(self, topic: str, headers_or_data: Any, data: Any = _UNSET) -> bytes:
+        payload = headers_or_data if data is _UNSET else data
+        return json.dumps(payload).encode("utf-8")
 
 
 def signal_handler(sig, frame):

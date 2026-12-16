@@ -27,11 +27,15 @@ logger = logging.getLogger("consumer")
 RUNNING = True
 
 
-class ReadingEventDeserializer(Deserializer):
-    """Deserialize reading-event JSON from UTF-8 bytes."""
+_UNSET = object()
 
-    def deserialize(self, topic: str, headers: List[Tuple[str, bytes]], data: bytes) -> Any:
-        return json.loads(data.decode("utf-8"))
+
+class ReadingEventDeserializer(Deserializer):
+    """Deserialize reading-event JSON from UTF-8 bytes (compatible with kafka-python and kafka-python-ng)."""
+
+    def deserialize(self, topic: str, headers_or_data: Any, data: Any = _UNSET) -> Any:
+        raw = headers_or_data if data is _UNSET else data
+        return json.loads(raw.decode("utf-8"))
 
 
 def signal_handler(sig, frame):

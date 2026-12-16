@@ -45,9 +45,13 @@ from fixtures.scenario import (
 )
 
 
+_UNSET = object()
+
+
 class IntegrationEventSerializer(Serializer):
-    def serialize(self, topic: str, headers: list[tuple[str, bytes]], data: object) -> bytes:
-        return json.dumps(data).encode("utf-8")
+    def serialize(self, topic: str, headers_or_data: object, data: object = _UNSET) -> bytes:
+        payload = headers_or_data if data is _UNSET else data
+        return json.dumps(payload).encode("utf-8")
 
 
 @pytest.fixture
