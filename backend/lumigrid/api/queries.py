@@ -206,6 +206,8 @@ def compute_participant_dashboard(
         Decimal("0.0000"),
     )
     stored_kwh = Decimal("0.0000")
+    dashboard_ref_time = datetime.now(timezone.utc)
+    cutoff_24h = dashboard_ref_time - timedelta(hours=24)
 
     if device_ids:
         all_readings = list(
