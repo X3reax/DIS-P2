@@ -9,6 +9,7 @@ import sys
 from sqlalchemy import create_engine, text
 
 from lumigrid.config import parse_region_url_map
+from lumigrid.database import split_multi_host_url
 
 results: list[tuple[str, bool, str]] = []
 
@@ -23,7 +24,8 @@ def main() -> int:
     ids_by_region: dict[str, set[str]] = {}
 
     for region, url in regional.items():
-        with create_engine(url).connect() as conn:
+        single_url, connect_args = split_multi_host_url(url)
+        with create_engine(single_url, connect_args=connect_args).connect() as conn:
             rows = conn.execute(text("SELECT id::text, region_id FROM market_participant")).all()
             ids_by_region[region] = {r[0] for r in rows}
 
@@ -48,7 +50,8 @@ def main() -> int:
     check("disjointness (no participant in two regions)", not duplicates,
           f"{len(duplicates)} duplicates" if duplicates else f"{len(seen)} participants")
 
-    with create_engine(global_url).connect() as conn:
+    global_single_url, global_connect_args = split_multi_host_url(global_url)
+    with create_engine(global_single_url, connect_args=global_connect_args).connect() as conn:
         users = conn.execute(text(
             "SELECT id::text, region_id FROM users WHERE role = 'MARKET_PARTICIPANT'")).all()
         tables = {r[0] for r in conn.execute(text(
