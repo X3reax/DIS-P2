@@ -6,7 +6,7 @@ import signal
 import time
 import uuid
 from datetime import datetime, timezone, timedelta
-from typing import Any, List, Optional, Tuple
+from typing import Any, List, Optional
 
 from kafka import KafkaProducer
 from kafka.serializer import Serializer
@@ -25,15 +25,16 @@ logger = logging.getLogger("simulator")
 RUNNING = True
 
 
-_UNSET = object()
-
-
 class ReadingEventSerializer(Serializer):
-    """Serialize reading events as UTF-8 JSON (compatible with kafka-python and kafka-python-ng)."""
+    """Serialize reading events as UTF-8 JSON.
 
-    def serialize(self, topic: str, headers_or_data: Any, data: Any = _UNSET) -> bytes:
-        payload = headers_or_data if data is _UNSET else data
-        return json.dumps(payload).encode("utf-8")
+    Accepts serialize(topic, data) and serialize(topic, headers, data),
+    because kafka-python versions differ in whether they pass headers.
+    """
+
+    def serialize(self, topic: str, *args: Any) -> bytes:
+        data = args[-1]
+        return json.dumps(data).encode("utf-8")
 
 
 def signal_handler(sig, frame):

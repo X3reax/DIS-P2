@@ -28,7 +28,7 @@ are required to run the platform services and test dependencies.
 
 ```bash
 python -m pip install -r requirements.txt
-python -m pip install -r requirements-dev.txt
+python -m pip install pytest
 ```
 
 Tests must use dedicated `lumigrid_test_*` databases only; never point tests at
@@ -38,13 +38,8 @@ from the design PDF for documentation work; the platform does not use it.
 ### Start the platform
 
 ```bash
+cp .env.example .env
 docker compose up -d --build
-```
-
-You can also use the helper script:
-
-```bash
-./scripts/start-multiregion.sh
 ```
 
 Open <http://localhost:8000>. `compose.yaml` starts independent stacks and streaming replicas for:

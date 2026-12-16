@@ -8,7 +8,7 @@ import time
 import uuid
 from datetime import datetime, timezone
 from decimal import Decimal
-from typing import Any, Dict, List, Optional, Tuple
+from typing import Any, Dict, Optional, Tuple
 
 from kafka import KafkaConsumer
 from kafka.serializer import Deserializer
@@ -27,15 +27,16 @@ logger = logging.getLogger("consumer")
 RUNNING = True
 
 
-_UNSET = object()
-
-
 class ReadingEventDeserializer(Deserializer):
-    """Deserialize reading-event JSON from UTF-8 bytes (compatible with kafka-python and kafka-python-ng)."""
+    """Deserialize reading-event JSON from UTF-8 bytes.
 
-    def deserialize(self, topic: str, headers_or_data: Any, data: Any = _UNSET) -> Any:
-        raw = headers_or_data if data is _UNSET else data
-        return json.loads(raw.decode("utf-8"))
+    Accepts deserialize(topic, data) and deserialize(topic, headers, data),
+    because kafka-python versions differ in whether they pass headers.
+    """
+
+    def deserialize(self, topic: str, *args: Any) -> Any:
+        data = args[-1]
+        return json.loads(data.decode("utf-8"))
 
 
 def signal_handler(sig, frame):
