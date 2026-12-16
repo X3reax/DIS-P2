@@ -1,5 +1,7 @@
 """End-to-end tests for Global API -> Regional API -> Analysis Layer -> Frontend SPA."""
 
+from uuid import uuid4
+
 import httpx
 import pytest
 from fastapi import FastAPI
@@ -156,3 +158,29 @@ def test_end_to_end_admin_overview_analysis_and_graceful_degradation(mockup_clie
     srch = mockup_client.get("/api/v1/admin/search?q=Alex", headers=headers)
     assert srch.status_code == 200
     assert len(srch.json()["users"]) >= 1
+
+
+def test_new_participant_dashboard_returns_empty_data(mockup_client):
+    registration = mockup_client.post(
+        "/api/v1/auth/register",
+        json={
+            "legal_full_name": "Test Issue 18",
+            "email": f"test.issue18.{uuid4().hex}@example.com",
+            "password": "password123",
+            "region_id": "SOUTH_WEST_FINLAND",
+        },
+    )
+    assert registration.status_code == 201
+    headers = {"Authorization": f"Bearer {registration.json()['access_token']}"}
+
+    dashboard = mockup_client.get("/api/v1/participant/dashboard", headers=headers)
+    assert dashboard.status_code == 200, dashboard.text
+
+    data = dashboard.json()
+    assert data["today_series"] == []
+    assert data["sparkline_production"] == []
+    assert data["sparkline_consumption"] == []
+    assert data["sparkline_surplus"] == []
+    assert float(data["latest_production_kw"]) == 0
+    assert float(data["latest_consumption_kw"]) == 0
+    assert float(data["earnings_today"]["wallet_balance_eur"]) == 0
