@@ -35,30 +35,34 @@ Tests must use dedicated `lumigrid_test_*` databases only; never point tests at
 the demo databases. `poppler-utils` is optional and only needed to extract text
 from the design PDF for documentation work; the platform does not use it.
 
-### Start the platform (multi-region)
+### Start the platform
 
-> **Note:** Only `compose.multiregion.yaml` is actively maintained; the legacy single-region `compose.yaml` is deprecated.
+```bash
+docker compose up -d --build
+```
+
+You can also use the helper script:
 
 ```bash
 ./scripts/start-multiregion.sh
 ```
 
-Open <http://localhost:8000>. The script starts independent stacks and streaming replicas for:
+Open <http://localhost:8000>. `compose.yaml` starts independent stacks and streaming replicas for:
 
 - `SOUTH_WEST_FINLAND`;
 - `NORTH_FINLAND`;
 - `SOUTH_EAST_FINLAND`.
 
-To stop the multi-region deployment:
+To stop the platform:
 
 ```bash
-docker compose -f compose.multiregion.yaml down
+docker compose down
 ```
 
 To also remove databases, simulated data, and persistent volumes:
 
 ```bash
-docker compose -f compose.multiregion.yaml down -v
+docker compose down -v
 ```
 
 ## Sign in
@@ -140,21 +144,18 @@ South-East 1/1/3/2/3, South-West 2/1/3/4/0, North 1/2/1/3/3.
 
 ## Tests
 
-Run the pytest suite in Docker Compose:
+Run the unit, API, and seed test suites locally with `pytest`:
 
 ```bash
-docker compose up --force-recreate test
+pytest -v tests/test_positions.py tests/test_orders.py tests/test_matching.py \
+  tests/test_auth_and_rbac.py tests/test_regional_api.py tests/test_wallet_monthly_reset.py \
+  tests/test_analysis_replica_errors.py tests/test_simulator.py tests/seed/
 ```
 
-To run a single test file:
-
-```bash
-docker compose run --rm test pytest -v tests/test_global_and_analysis.py
-```
-
-Tests require PostgreSQL, TimescaleDB, and Kafka. Some integration tests reset or
-initialize test data. Use a separate environment if you need to preserve current
-demo data.
+Database and Kafka integration tests (`test_settlement.py`, `test_concurrency.py`,
+`test_idempotency.py`, `test_integration.py`, `test_global_and_analysis.py`) require
+dedicated `lumigrid_test_*` databases and a running Kafka broker; see
+[docs/TESTS.md](docs/TESTS.md) for details. Never point tests at demo databases.
 
 ## Documentation
 

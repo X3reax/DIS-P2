@@ -21,7 +21,7 @@ Analysis APIs share models, schemas, configuration, and database helpers.
 ├── scripts/                   # Database seeders, fragmentation check, startup scripts
 ├── tests/                     # Unit, API, integration, seed, and concurrency tests
 ├── docs/                      # Design document and project guides
-└── compose.multiregion.yaml   # Three-region local deployment (compose.yaml is deprecated)
+└── compose.yaml               # Three-region local deployment
 
 backend/lumigrid/
 ├── config.py                  # Pydantic settings (Global/Regional DBs, JWT, region routing, Decimal rounding)
@@ -79,7 +79,7 @@ frontend/
 
 3. **Read-Only Analysis Layer (`lumigrid.api.analysis_app`)**:
    - Uses read-only SQLAlchemy sessions (`postgresql_readonly=True`) to serve participant historical summaries, cross-region market comparisons, energy source mixes, and REMIT price anomaly alerts.
-   - `compose.multiregion.yaml` provisions dedicated asynchronous streaming replicas per region (`postgres-*-analysis` and `timescaledb-*-replica`) so OLAP queries never run on the live primary databases.
+   - `compose.yaml` provisions dedicated asynchronous streaming replicas per region (`postgres-*-analysis` and `timescaledb-*-replica`) so OLAP queries never run on the live primary databases.
 
 ## Prototype gaps against the design document
 
@@ -88,11 +88,11 @@ implements its service boundaries, but not every deployment and storage detail:
 
 | Design requirement | Current prototype |
 | --- | --- |
-| One independent Regional stack per region | `compose.multiregion.yaml` provides three isolated regional stacks (`SOUTH_WEST_FINLAND`, `NORTH_FINLAND`, `SOUTH_EAST_FINLAND`). `compose.yaml` (single-region) is deprecated. |
+| One independent Regional stack per region | `compose.yaml` provides three isolated regional stacks (`SOUTH_WEST_FINLAND`, `NORTH_FINLAND`, `SOUTH_EAST_FINLAND`). |
 | Separate Regional APIs, reachable through the Global API | Requests are routed through the Global API in the application. Compose also publishes Regional API host ports for local development. |
 | Internal databases and Kafka are accessed only by their designated services | Regional services are separated into per-region Docker bridge networks (`net-south-west`, `net-north`, `net-south-east`, `net-global`), though Compose publishes host ports for local development/debugging. |
 | Separate regional OLTP databases and synchronous (eager) standby replication | Each region combines market OLTP tables into one PostgreSQL database alongside TimescaleDB. Streaming standbys (`postgres-*-standby`, `postgres-global-standby`) and Analysis replicas (`postgres-*-analysis`, `timescaledb-*-replica`) are provisioned, but all WAL streaming is asynchronous (no `synchronous_standby_names` or automatic failover). |
-| Stateless Global API runs as several instances | The API is stateless, but `compose.multiregion.yaml` starts one instance. |
+| Stateless Global API runs as several instances | The API is stateless, but `compose.yaml` starts one instance. |
 
 These are deployment/storage gaps, not reasons to split the shared Python package:
 the `api/`, `models/`, `schemas/`, and service directories make the logical layers
