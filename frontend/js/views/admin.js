@@ -34,8 +34,8 @@ async function renderControlCenter(container) {
               </div>
               <div class="kpi-value">${ov.systems_online} <span class="text-muted" style="font-size:1.1rem;font-weight:500;">/ ${ov.total_systems}</span></div>
             </div>
-            <div style="width:78px;height:78px;">
-              ${renderDonutGauge(pctOnline, `${pctOnline}%`, "", "#2f6fed")}
+            <div style="width:78px;height:78px;flex-shrink:0;">
+              ${renderDonutGauge(pctOnline, `${pctOnline}%`, "", "#2f6fed", 78)}
             </div>
           </div>
 
