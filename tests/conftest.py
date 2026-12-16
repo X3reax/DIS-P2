@@ -3,7 +3,7 @@ import pytest
 from fixtures.scenario import test_databases
 
 
-@pytest.fixture(scope="session", autouse=True)
+@pytest.fixture(scope="session")
 def prepare_test_databases(test_databases):
     test_databases.reset()
 
