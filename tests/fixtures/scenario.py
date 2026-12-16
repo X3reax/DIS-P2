@@ -430,10 +430,10 @@ class TestDatabases:
                 session.add(user)
 
             action = AdministratorAction(
-                id=uuid5(SEED_NAMESPACE, "action_CREATE_USER"),
-                action="CREATE_USER",
+                id=uuid5(SEED_NAMESPACE, "action_CREATE_ADMIN"),
+                action="CREATE_ADMIN",
                 reason="Test fixture action",
-                minimum_required_level=3,
+                minimum_required_level=4,
             )
             session.add(action)
             session.commit()

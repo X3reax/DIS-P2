@@ -4,6 +4,8 @@ from alembic import context
 from sqlalchemy import Connection, MetaData, engine_from_config, text
 from sqlalchemy.pool import NullPool
 
+from lumigrid.database import split_multi_host_url
+
 
 def _adopt_legacy_version_table(
     connection: Connection,
@@ -31,9 +33,11 @@ def run_alembic_migrations(
 ) -> None:
     """Run one database's Alembic migrations using its own version table."""
 
+    single_url, extra_connect_args = split_multi_host_url(database_url)
+
     if context.is_offline_mode():
         context.configure(
-            url=database_url,
+            url=single_url,
             target_metadata=target_metadata,
             version_table=version_table,
             literal_binds=True,
@@ -45,10 +49,10 @@ def run_alembic_migrations(
         return
 
     connectable = engine_from_config(
-        {"sqlalchemy.url": database_url},
+        {"sqlalchemy.url": single_url},
         prefix="sqlalchemy.",
         poolclass=NullPool,
-        connect_args={"connect_timeout": 5},
+        connect_args={"connect_timeout": 5, **extra_connect_args},
     )
 
     try:

@@ -213,3 +213,24 @@ def test_gdpr_anonymization_preserves_financial_history(regional_client):
     assert p["name"] == "Anonymized Participant"
     assert p["email"] is None
     assert p["sell_enabled"] is False
+
+
+def test_dashboard_succeeds_for_participant_without_readings(regional_client):
+    client, _ = regional_client
+    created = client.post(
+        "/v1/participants",
+        json={
+            "name": "Brand New Participant",
+            "email": "brand.new@lumigrid.fi",
+            "region_id": "SOUTH_WEST_FINLAND",
+        },
+    )
+    assert created.status_code == 201
+    new_pid = created.json()["id"]
+
+    dash = client.get(f"/v1/participants/{new_pid}/dashboard")
+    assert dash.status_code == 200
+    body = dash.json()
+    assert body["last_update"] is None
+    assert body["consumption_sources"]["market_pct"] == 0
+    assert body["consumption_sources"]["unmatched_pct"] == 0

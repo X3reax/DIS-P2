@@ -5,8 +5,8 @@ from types import SimpleNamespace as NS
 from unittest.mock import MagicMock
 import pytest
 
-from backend.lumigrid.models import UserRole, AdministratorAction
-from backend.lumigrid.auth import verify_password
+from lumigrid.models import UserRole, AdministratorAction
+from lumigrid.auth import verify_password
 from scripts.seed import global_seed
 from scripts.seed.common import load_config, make_id
 from scripts.seed.validators import validate_global_data

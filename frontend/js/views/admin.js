@@ -129,7 +129,7 @@ async function renderUserManagement(container, currentUser) {
                 <option value="MARKET_PARTICIPANT" ${filterRole === "MARKET_PARTICIPANT" ? "selected" : ""}>Participants</option>
                 <option value="ADMINISTRATOR" ${filterRole === "ADMINISTRATOR" ? "selected" : ""}>Administrators</option>
               </select>
-              <button type="button" id="um-create-btn" class="btn btn-primary btn-sm">+ Create User</button>
+              <button type="button" id="um-create-btn" class="btn btn-primary btn-sm">+ Create Admin</button>
             </div>
           </div>
 
@@ -185,7 +185,7 @@ async function renderUserManagement(container, currentUser) {
         if (e.key === "Enter") { searchQ = e.target.value; load(); }
       });
 
-      container.querySelector("#um-create-btn").addEventListener("click", () => openCreateUserModal(load));
+      container.querySelector("#um-create-btn").addEventListener("click", () => openCreateAdminModal(load));
 
       container.querySelectorAll("[data-toggle-flag]").forEach((btn) => {
         btn.addEventListener("click", () => {
@@ -295,11 +295,11 @@ async function renderUserManagement(container, currentUser) {
   await load();
 }
 
-function openCreateUserModal(onCreated) {
+function openCreateAdminModal(onCreated) {
   showModal({
-    title: "Create New User",
+    title: "Create New Administrator",
     bodyHtml: `
-      <form id="admin-create-user-form">
+      <form id="admin-create-admin-form">
         <div class="form-group">
           <label class="form-label">Full Name</label>
           <input name="legal_full_name" class="form-control" required />
@@ -313,23 +313,8 @@ function openCreateUserModal(onCreated) {
           <input name="password" type="password" class="form-control" minlength="4" required />
         </div>
         <div class="form-group">
-          <label class="form-label">Role</label>
-          <select name="role" id="cu-role" class="form-control">
-            <option value="MARKET_PARTICIPANT">Market Participant</option>
-            <option value="ADMINISTRATOR">Administrator</option>
-          </select>
-        </div>
-        <div class="form-group" id="cu-region-wrap">
-          <label class="form-label">Region</label>
-          <select name="region_id" class="form-control">
-            <option value="SOUTH_WEST_FINLAND">South-West Finland</option>
-            <option value="NORTH_FINLAND">North Finland</option>
-            <option value="SOUTH_EAST_FINLAND">South-East Finland</option>
-          </select>
-        </div>
-        <div class="form-group" id="cu-level-wrap" style="display:none;">
           <label class="form-label">Admin Level (1-5)</label>
-          <input name="admin_level" type="number" min="1" max="5" class="form-control" value="2" />
+          <input name="admin_level" type="number" min="1" max="5" class="form-control" value="2" required />
         </div>
         <div class="modal-footer">
           <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
@@ -338,30 +323,18 @@ function openCreateUserModal(onCreated) {
       </form>
     `,
     onMount: (modal, close) => {
-      const roleSel = modal.querySelector("#cu-role");
-      const regWrap = modal.querySelector("#cu-region-wrap");
-      const lvlWrap = modal.querySelector("#cu-level-wrap");
-      roleSel.addEventListener("change", () => {
-        const isAdm = roleSel.value === "ADMINISTRATOR";
-        regWrap.style.display = isAdm ? "none" : "block";
-        lvlWrap.style.display = isAdm ? "block" : "none";
-      });
-      modal.querySelector("#admin-create-user-form").addEventListener("submit", async (ev) => {
+      modal.querySelector("#admin-create-admin-form").addEventListener("submit", async (ev) => {
         ev.preventDefault();
         const fd = new FormData(ev.target);
-        const role = fd.get("role");
         try {
-          await api.createAdminUser({
+          await api.createAdministrator({
             legal_full_name: fd.get("legal_full_name"),
             email: fd.get("email"),
             password: fd.get("password"),
-            role,
-            region_id: role === "MARKET_PARTICIPANT" ? fd.get("region_id") : null,
-            admin_level: role === "ADMINISTRATOR" ? Number(fd.get("admin_level")) : null,
-            initial_balance_eur: "0.000000",
+            admin_level: Number(fd.get("admin_level")),
           });
           close();
-          showToast("User created & audited", "success");
+          showToast("Administrator created & audited", "success");
           onCreated();
         } catch (err) {
           showToast(err.detail || "Creation failed", "error");

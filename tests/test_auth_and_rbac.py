@@ -41,9 +41,9 @@ def global_client():
         )
         act_create = AdministratorAction(
             id=uuid.uuid4(),
-            action="CREATE_USER",
-            reason="Create user",
-            minimum_required_level=3,
+            action="CREATE_ADMIN",
+            reason="Create administrator",
+            minimum_required_level=4,
         )
         act_level = AdministratorAction(
             id=uuid.uuid4(),
@@ -212,3 +212,41 @@ def test_rbac_enforcement_and_audit_logging(global_client):
 
     # Admin cannot access participant-only routes
     assert client.get("/api/v1/participant/dashboard", headers={"Authorization": f"Bearer {l5_tok}"}).status_code == 403
+
+
+def test_admin_create_administrator_rbac_and_audit(global_client):
+    client, _, _ = global_client
+    l1_tok = client.post("/api/v1/auth/login", json={"email": "analyst@lumigrid.fi", "password": "analyst123"}).json()["access_token"]
+    l5_tok = client.post("/api/v1/auth/login", json={"email": "sam@lumigrid.fi", "password": "admin123"}).json()["access_token"]
+
+    # Level 1 cannot create administrators (requires CREATE_ADMIN level 4)
+    denied = client.post(
+        "/api/v1/admin/administrators",
+        headers={"Authorization": f"Bearer {l1_tok}"},
+        json={
+            "legal_full_name": "Unauthorized Admin",
+            "email": "denied.admin@lumigrid.fi",
+            "password": "password123",
+            "admin_level": 1,
+        },
+    )
+    assert denied.status_code == 403
+
+    # Level 5 can create administrators and writes a CREATE_ADMIN audit entry
+    created = client.post(
+        "/api/v1/admin/administrators",
+        headers={"Authorization": f"Bearer {l5_tok}"},
+        json={
+            "legal_full_name": "New Operator",
+            "email": "new.operator@lumigrid.fi",
+            "password": "password123",
+            "admin_level": 2,
+        },
+    )
+    assert created.status_code == 201
+    body = created.json()
+    assert body["role"] == "ADMINISTRATOR"
+    assert body["admin_level"] == 2
+
+    logs = client.get("/api/v1/admin/audit-logs", headers={"Authorization": f"Bearer {l5_tok}"}).json()
+    assert any(log["action_name"] == "CREATE_ADMIN" for log in logs)

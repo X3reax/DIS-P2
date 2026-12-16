@@ -10,13 +10,13 @@ from datetime import datetime, timedelta, timezone
 from sqlalchemy import create_engine, delete, select
 from sqlalchemy.orm import sessionmaker
 
-from backend.lumigrid.auth import hash_password
-from backend.lumigrid.database import (
+from lumigrid.auth import hash_password
+from lumigrid.database import (
     GlobalSessionLocal,
     SessionLocal,
     init_global_db,
 )
-from backend.lumigrid.models import (
+from lumigrid.models import (
     ActionPerformed,
     Administrator,
     AdministratorAction,
