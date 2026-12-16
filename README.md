@@ -48,6 +48,12 @@ Open <http://localhost:8000>. `compose.yaml` starts independent stacks and strea
 - `NORTH_FINLAND`;
 - `SOUTH_EAST_FINLAND`.
 
+For a lighter single-region local deployment (`SOUTH_WEST_FINLAND` by default):
+
+```bash
+docker compose -f compose.singleregion.yaml up -d --build
+```
+
 To stop the platform:
 
 ```bash

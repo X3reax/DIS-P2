@@ -21,7 +21,8 @@ Analysis APIs share models, schemas, configuration, and database helpers.
 ├── scripts/                   # Database seeders, fragmentation check, startup scripts
 ├── tests/                     # Unit, API, integration, seed, and concurrency tests
 ├── docs/                      # Design document and project guides
-└── compose.yaml               # Three-region local deployment
+├── compose.yaml               # Three-region local deployment (default)
+└── compose.singleregion.yaml  # Lightweight single-region local deployment
 
 backend/lumigrid/
 ├── config.py                  # Pydantic settings (Global/Regional DBs, JWT, region routing, Decimal rounding)
