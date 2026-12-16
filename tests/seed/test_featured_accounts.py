@@ -12,6 +12,11 @@ from scripts.seed.readings import generate_readings
 from scripts.seed.validators import validate_regional_data
 from lumigrid.models import DeviceType, EnergySource
 from lumigrid.simulator.profiles import local_hour
+from lumigrid.trading.position_calculator import (
+    DeviceInfo,
+    DeviceReadingData,
+    calculate_participant_position,
+)
 
 
 class MemorySession:
@@ -228,7 +233,14 @@ def test_featured_seeded_readings_respect_limits_and_positions():
     readings_by_interval = defaultdict(dict)
     for reading in readings:
         readings_by_device[reading.device_id].append(reading)
-        readings_by_interval[reading.interval_start][reading.device_id] = reading
+        readings_by_interval[reading.interval_start][reading.device_id] = DeviceReadingData(
+            device_id=reading.device_id,
+            interval_start=reading.interval_start,
+            produced_kwh=reading.produced_kwh,
+            consumed_kwh=reading.consumed_kwh,
+            discharged_kwh=reading.discharged_kwh,
+            stored_energy_kwh=reading.stored_energy_kwh,
+        )
 
     intervals = sorted(readings_by_interval)
     assert len(intervals) == 672
@@ -277,39 +289,33 @@ def test_featured_seeded_readings_respect_limits_and_positions():
             for device in participant_devices
             if device.device_type == DeviceType.GENERATOR
         ]
-        batteries = [
-            device
-            for device in participant_devices
-            if device.device_type == DeviceType.BATTERY
-        ]
         surplus_intervals = 0
         deficit_intervals = 0
+        position_devices = [
+            DeviceInfo(
+                id=device.id,
+                device_type=device.device_type,
+                name=device.name,
+                active=device.active,
+                selling_price_eur_kwh=device.selling_price_eur_kwh,
+                production_max_kw=device.production_max_kw,
+                capacity_max_kwh=device.capacity_max_kwh,
+            )
+            for device in participant_devices
+        ]
 
         for interval_start in intervals:
-            consumed = sum(
-                (
-                    readings_by_interval[interval_start][device.id].consumed_kwh
-                    for device in meters
-                ),
-                Decimal("0"),
+            position = calculate_participant_position(
+                participant_id=participant.id,
+                region_id=participant.region_id,
+                interval_start=interval_start,
+                buy_enabled=participant.buy_enabled,
+                sell_enabled=participant.sell_enabled,
+                devices=position_devices,
+                readings_by_device=readings_by_interval[interval_start],
             )
-            produced = sum(
-                (
-                    readings_by_interval[interval_start][device.id].produced_kwh
-                    for device in generators
-                ),
-                Decimal("0"),
-            )
-            discharged = sum(
-                (
-                    readings_by_interval[interval_start][device.id].discharged_kwh
-                    for device in batteries
-                ),
-                Decimal("0"),
-            )
-            net = produced + discharged - consumed
-            surplus_intervals += int(net > 0)
-            deficit_intervals += int(net < 0)
+            surplus_intervals += int(position.net_kwh > 0)
+            deficit_intervals += int(position.net_kwh < 0)
 
         if generators:
             assert surplus_intervals > 0
