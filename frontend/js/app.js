@@ -276,7 +276,7 @@ async function renderApp() {
     await renderDashboardView(viewContainer);
     state.refreshTimer = setInterval(() => {
       if (state.route === "dashboard" && state.user && !document.hidden) renderDashboardView(viewContainer);
-    }, 60000);
+    }, 2000);
   } else if (state.route === "devices") {
     await renderDevicesView(viewContainer);
   } else if (state.route === "summary") {
