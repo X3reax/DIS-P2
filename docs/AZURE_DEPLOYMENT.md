@@ -122,6 +122,26 @@ git pull
 ./deploy/azure/manage.sh destroy
 ```
 
+---
+
+## Automatic CI/CD Deployment (GitHub Actions)
+
+`.github/workflows/deploy-azure.yml` automatically builds and redeploys the stack whenever changes are pushed to `main` (and can also be triggered manually via **Actions → Deploy LumiGrid to Azure → Run workflow**).
+
+### One-Time Setup (GitHub Repository Secrets)
+
+In your GitHub repository, go to **Settings → Secrets and variables → Actions → New repository secret** and add these three secrets:
+
+| Secret | Value |
+| --- | --- |
+| `AZURE_VM_HOST` | Your VM's Static Public IP (from `./deploy/azure/manage.sh status`) |
+| `LUMIGRID_DOMAIN` | Your custom domain (e.g., `lumigrid.simon-ihrig.de`) |
+| `AZURE_VM_SSH_KEY` | Private SSH key from Azure Cloud Shell (`cat ~/.ssh/lumigrid_azure_ed25519`) |
+
+*(Optional: set `AZURE_VM_USER` if you changed the default `azureuser`.)*
+
+Once those secrets are configured and this branch is merged into `main`, every push/merge to `main` will automatically sync the code to the VM, rebuild `lumigrid-app:latest`, run Alembic migrations, update changed containers, and verify `https://<LUMIGRID_DOMAIN>/api/health`.
+
 ## Sharing with Your Teacher
 
 Once `./deploy/azure/manage.sh status` reports `HTTPS Health: OK`, send your teacher:
