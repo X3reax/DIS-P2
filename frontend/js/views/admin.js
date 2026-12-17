@@ -43,7 +43,7 @@ async function renderControlCenter(container) {
             <div>
               <div class="card-title-wrap">
                 <span class="card-icon" style="background:#fef3e2;color:#d9822b;">⌂</span>
-                <span class="card-subtitle" style="font-weight:600;color:var(--text-900);">Total Consumption</span>
+                <span class="card-subtitle" style="font-weight:600;color:var(--text-900);">Total Power Consumption</span>
               </div>
               <div class="kpi-value">${Number(ov.total_consumption_kw).toFixed(1)}<span class="kpi-unit">kW</span></div>
             </div>
@@ -54,7 +54,7 @@ async function renderControlCenter(container) {
             <div>
               <div class="card-title-wrap">
                 <span class="card-icon" style="background:#e3f5ec;color:#16794f;">☀</span>
-                <span class="card-subtitle" style="font-weight:600;color:var(--text-900);">Total Production</span>
+                <span class="card-subtitle" style="font-weight:600;color:var(--text-900);">Total Power Production</span>
               </div>
               <div class="kpi-value">${Number(ov.total_production_kw).toFixed(1)}<span class="kpi-unit">kW</span></div>
             </div>
