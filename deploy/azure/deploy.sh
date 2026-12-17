@@ -86,17 +86,26 @@ select_location_and_sku() {
   echo "==> Detecting Azure for Students allowed regions and available 8 GB RAM VM SKUs..."
 
   # Extract allowed locations from subscription policy assignments (if present)
-  local allowed_json
-  allowed_json="$(az policy assignment list --query "[].parameters.listOfAllowedLocations.value" -o json 2>/dev/null || echo "[]")"
+  local tmp_dir
+  tmp_dir="$(mktemp -d)"
+  # shellcheck disable=SC2064
+  trap "rm -rf '$tmp_dir'" RETURN
+
+  az policy assignment list --query "[].parameters.listOfAllowedLocations.value" -o json \
+    >"$tmp_dir/allowed.json" 2>/dev/null || echo "[]" >"$tmp_dir/allowed.json"
 
   local candidate_regions
-  candidate_regions="$(python3 - "$requested_loc" "$allowed_json" <<'PY'
+  candidate_regions="$(python3 - "$requested_loc" "$tmp_dir/allowed.json" <<'PY'
 import json, sys
 
 req = sys.argv[1].strip().lower()
-raw = json.loads(sys.argv[2] or "[]")
+try:
+    with open(sys.argv[2], "r", encoding="utf-8") as f:
+        raw = json.load(f)
+except Exception:
+    raw = []
 allowed = set()
-for item in raw:
+for item in raw or []:
     if isinstance(item, list):
         allowed.update(x.lower().replace(" ", "") for x in item if isinstance(x, str))
 
@@ -140,18 +149,28 @@ PY
     candidate_skus="Standard_B2ms Standard_B2as_v2 Standard_B2s_v2 Standard_D2as_v5 Standard_D2as_v4 Standard_D2s_v5 Standard_D2s_v3 Standard_E2s_v3 Standard_B4ms"
   fi
 
-  local loc sku_json usage_json picked
+  local loc picked
   for loc in $candidate_regions; do
     echo "    Checking region: $loc ..."
-    sku_json="$(az vm list-skus --location "$loc" --resource-type virtualMachines -o json 2>/dev/null || echo "[]")"
-    usage_json="$(az vm list-usage --location "$loc" -o json 2>/dev/null || echo "[]")"
+    az vm list-skus --location "$loc" --resource-type virtualMachines -o json \
+      >"$tmp_dir/skus.json" 2>/dev/null || echo "[]" >"$tmp_dir/skus.json"
+    az vm list-usage --location "$loc" -o json \
+      >"$tmp_dir/usage.json" 2>/dev/null || echo "[]" >"$tmp_dir/usage.json"
 
-    picked="$(python3 - "$candidate_skus" "$sku_json" "$usage_json" <<'PY'
+    picked="$(python3 - "$candidate_skus" "$tmp_dir/skus.json" "$tmp_dir/usage.json" <<'PY'
 import json, sys
 
 candidates = sys.argv[1].split()
-skus = json.loads(sys.argv[2] or "[]")
-usages = json.loads(sys.argv[3] or "[]")
+try:
+    with open(sys.argv[2], "r", encoding="utf-8") as f:
+        skus = json.load(f) or []
+except Exception:
+    skus = []
+try:
+    with open(sys.argv[3], "r", encoding="utf-8") as f:
+        usages = json.load(f) or []
+except Exception:
+    usages = []
 
 usage_map = {}
 for u in usages:
@@ -210,6 +229,7 @@ PY
     fi
   done
 
+  rm -rf "$tmp_dir"
   echo "ERROR: Could not automatically find an available 8 GB RAM VM SKU in your allowed regions." >&2
   echo "       Try specifying --location <region> --vm-size <sku> explicitly." >&2
   exit 1
