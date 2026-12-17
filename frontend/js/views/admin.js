@@ -476,20 +476,6 @@ async function renderAnalysisView(container) {
               </table>
             </div>
           </div>
-
-          <div class="card">
-            <div class="card-header"><div class="card-title">REMIT Price Anomaly &amp; Restriction Watchlist</div></div>
-            ${a.price_alerts.length === 0 ? `<div class="text-muted">No anomalies detected.</div>` : a.price_alerts.map((al) => `
-              <div class="earnings-row" style="margin-bottom:0.5rem;">
-                <div>
-                  <span class="status-pill ${al.alert_type === "HIGH_ASK_PRICE" ? "pill-amber" : "pill-red"}">${al.alert_type}</span>
-                  <strong style="margin-left:0.4rem;">${al.participant_name}</strong>
-                  <div class="card-subtitle">${al.detail}</div>
-                </div>
-                <span class="card-subtitle">${al.region_id}</span>
-              </div>
-            `).join("")}
-          </div>
         </div>
       `;
       container.querySelector("#an-period").addEventListener("change", (e) => { period = e.target.value; load(); });
