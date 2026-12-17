@@ -24,6 +24,7 @@ PROJECT PLAN.md
 docker-compose.yml
 compose.yaml
 compose.singleregion.yaml
+deploy/
 # IDE specific files
 .vscode/
 .idea/
