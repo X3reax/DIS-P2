@@ -1,6 +1,7 @@
 # Docker ignore patterns for DIS-P2
 # Exclude git metadata
 .git
+.github
 .gitignore
 # Python artefacts & local virtualenvs
 __pycache__/
@@ -24,6 +25,7 @@ PROJECT PLAN.md
 docker-compose.yml
 compose.yaml
 compose.singleregion.yaml
+deploy/
 # IDE specific files
 .vscode/
 .idea/

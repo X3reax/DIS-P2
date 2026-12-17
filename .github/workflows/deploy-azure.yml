@@ -1,0 +1,94 @@
+name: Deploy LumiGrid to Azure
+
+on:
+  push:
+    branches:
+      - main
+    paths-ignore:
+      - "docs/**"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-azure
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Build & Deploy Multi-Region Stack
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate required secrets
+        env:
+          AZURE_VM_HOST: ${{ secrets.AZURE_VM_HOST }}
+          AZURE_VM_SSH_KEY: ${{ secrets.AZURE_VM_SSH_KEY }}
+          LUMIGRID_DOMAIN: ${{ secrets.LUMIGRID_DOMAIN }}
+        run: |
+          missing=0
+          for var in AZURE_VM_HOST AZURE_VM_SSH_KEY LUMIGRID_DOMAIN; do
+            if [[ -z "${!var}" ]]; then
+              echo "::error::Missing required repository secret: ${var}"
+              missing=1
+            fi
+          done
+          exit "$missing"
+
+      - name: Configure SSH
+        env:
+          AZURE_VM_HOST: ${{ secrets.AZURE_VM_HOST }}
+          AZURE_VM_SSH_KEY: ${{ secrets.AZURE_VM_SSH_KEY }}
+        run: |
+          mkdir -p ~/.ssh
+          chmod 700 ~/.ssh
+          printf '%s\n' "$AZURE_VM_SSH_KEY" > ~/.ssh/deploy_key
+          chmod 600 ~/.ssh/deploy_key
+          ssh-keyscan -T 15 -H "$AZURE_VM_HOST" >> ~/.ssh/known_hosts
+
+      - name: Upload repository and redeploy stack on Azure VM
+        env:
+          AZURE_VM_HOST: ${{ secrets.AZURE_VM_HOST }}
+          AZURE_VM_USER: ${{ secrets.AZURE_VM_USER || 'azureuser' }}
+          LUMIGRID_DOMAIN: ${{ secrets.LUMIGRID_DOMAIN }}
+        run: |
+          SSH_OPTS=(-i ~/.ssh/deploy_key -o BatchMode=yes -o ConnectTimeout=15)
+
+          if ! ssh "${SSH_OPTS[@]}" "${AZURE_VM_USER}@${AZURE_VM_HOST}" "echo ok" >/dev/null; then
+            echo "::error::Cannot reach ${AZURE_VM_HOST} via SSH. If the VM is deallocated, run './deploy/azure/manage.sh start' in Azure Cloud Shell and re-run this workflow."
+            exit 1
+          fi
+
+          echo "==> Syncing repository to /opt/lumigrid..."
+          tar \
+            --exclude='.git' \
+            --exclude='.github' \
+            --exclude='.venv' \
+            --exclude='.pytest_cache' \
+            --exclude='__pycache__' \
+            --exclude='.env' \
+            --exclude='PROJECT PLAN.md' \
+            -czf - . | ssh "${SSH_OPTS[@]}" "${AZURE_VM_USER}@${AZURE_VM_HOST}" \
+              "sudo mkdir -p /opt/lumigrid && sudo chown -R ${AZURE_VM_USER}:${AZURE_VM_USER} /opt/lumigrid && tar -xzf - -C /opt/lumigrid"
+
+          echo "==> Building image and updating containers..."
+          ssh "${SSH_OPTS[@]}" "${AZURE_VM_USER}@${AZURE_VM_HOST}" \
+            "chmod +x /opt/lumigrid/deploy/azure/vm-bootstrap.sh && /opt/lumigrid/deploy/azure/vm-bootstrap.sh '${LUMIGRID_DOMAIN}'"
+
+      - name: Verify public HTTPS health endpoint
+        env:
+          LUMIGRID_DOMAIN: ${{ secrets.LUMIGRID_DOMAIN }}
+        run: |
+          echo "==> Checking https://${LUMIGRID_DOMAIN}/api/health ..."
+          for i in $(seq 1 12); do
+            if curl -fsS --max-time 10 "https://${LUMIGRID_DOMAIN}/api/health"; then
+              echo ""
+              echo "==> Public HTTPS health check passed!"
+              exit 0
+            fi
+            sleep 5
+          done
+          echo "::error::https://${LUMIGRID_DOMAIN}/api/health did not respond healthy within 60s."
+          exit 1
