@@ -12,11 +12,22 @@
 set -euo pipefail
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+SUBSCRIPTION="${SUBSCRIPTION:-}"
 RESOURCE_GROUP="${RESOURCE_GROUP:-lumigrid-rg}"
 VM_NAME="${VM_NAME:-lumigrid-vm}"
 ADMIN_USER="${ADMIN_USER:-azureuser}"
 SSH_KEY_PATH="${SSH_KEY_PATH:-$HOME/.ssh/lumigrid_azure_ed25519}"
 SSH_OPTS=(-i "$SSH_KEY_PATH" -o StrictHostKeyChecking=accept-new -o ConnectTimeout=10)
+
+if [[ -n "$SUBSCRIPTION" ]]; then
+  az account set --subscription "$SUBSCRIPTION"
+else
+  STUDENT_SUB_ID="$(az account list --query "[?state=='Enabled' && contains(name, 'Azure for Students')].id | [0]" -o tsv 2>/dev/null || true)"
+  CUR_SUB_ID="$(az account show --query id -o tsv 2>/dev/null || true)"
+  if [[ -n "$STUDENT_SUB_ID" && "$STUDENT_SUB_ID" != "$CUR_SUB_ID" ]]; then
+    az account set --subscription "$STUDENT_SUB_ID"
+  fi
+fi
 
 CMD="${1:-}"
 shift || true

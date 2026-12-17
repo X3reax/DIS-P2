@@ -6,6 +6,7 @@
 #
 # Optional flags:
 #   --domain <fqdn>          Custom domain name to serve over HTTPS (required; prompts if omitted)
+#   --subscription <id|name> Azure subscription ID or name (auto-selects "Azure for Students" if present)
 #   --resource-group <name>  Azure resource group name (default: lumigrid-rg)
 #   --location <region>      Azure region override (auto-detects allowed Nordic/EU region if omitted)
 #   --vm-size <sku>          Azure VM SKU override (auto-selects available 8 GB+ RAM SKU if omitted)
@@ -17,6 +18,7 @@ SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 REPO_ROOT="$(cd "$SCRIPT_DIR/../.." && pwd)"
 
 DOMAIN="${DOMAIN:-}"
+SUBSCRIPTION="${SUBSCRIPTION:-}"
 RESOURCE_GROUP="${RESOURCE_GROUP:-lumigrid-rg}"
 LOCATION="${LOCATION:-}"
 VM_SIZE="${VM_SIZE:-}"
@@ -26,13 +28,14 @@ AUTO_SHUTDOWN="${AUTO_SHUTDOWN:-}"
 SSH_KEY_PATH="${SSH_KEY_PATH:-$HOME/.ssh/lumigrid_azure_ed25519}"
 
 usage() {
-  sed -n '2,13p' "$0" | sed 's/^# \{0,1\}//'
+  sed -n '2,14p' "$0" | sed 's/^# \{0,1\}//'
   exit 1
 }
 
 while [[ $# -gt 0 ]]; do
   case "$1" in
     --domain) DOMAIN="$2"; shift 2 ;;
+    --subscription) SUBSCRIPTION="$2"; shift 2 ;;
     --resource-group) RESOURCE_GROUP="$2"; shift 2 ;;
     --location) LOCATION="$2"; shift 2 ;;
     --vm-size) VM_SIZE="$2"; shift 2 ;;
@@ -62,6 +65,16 @@ for cmd in az ssh scp tar python3; do
 done
 
 echo "==> Checking Azure login and subscription..."
+if [[ -n "$SUBSCRIPTION" ]]; then
+  az account set --subscription "$SUBSCRIPTION"
+else
+  STUDENT_SUB_ID="$(az account list --query "[?state=='Enabled' && contains(name, 'Azure for Students')].id | [0]" -o tsv 2>/dev/null || true)"
+  CUR_SUB_ID="$(az account show --query id -o tsv 2>/dev/null || true)"
+  if [[ -n "$STUDENT_SUB_ID" && "$STUDENT_SUB_ID" != "$CUR_SUB_ID" ]]; then
+    echo "    Found 'Azure for Students' subscription; switching active subscription..."
+    az account set --subscription "$STUDENT_SUB_ID"
+  fi
+fi
 SUB_NAME="$(az account show --query name -o tsv 2>/dev/null || true)"
 SUB_ID="$(az account show --query id -o tsv 2>/dev/null || true)"
 if [[ -z "$SUB_ID" ]]; then
