@@ -231,8 +231,8 @@ export function renderFinlandMap(regions, zoom = 1) {
     return `
       <g transform="translate(${x}, ${y})">
         <text x="0" y="0" text-anchor="${align}" font-size="13" font-weight="700" fill="#0f2438">${title}</text>
-        <text x="0" y="16" text-anchor="${align}" font-size="11" fill="#516478">Consumed: <tspan font-weight="700" fill="#b56513">${cons} kW</tspan></text>
-        <text x="0" y="30" text-anchor="${align}" font-size="11" fill="#516478">Produced: <tspan font-weight="700" fill="#16794f">${prod} kW</tspan></text>
+        <text x="0" y="16" text-anchor="${align}" font-size="11" fill="#516478">Power consumption: <tspan font-weight="700" fill="#b56513">${cons} kW</tspan></text>
+          <text x="0" y="30" text-anchor="${align}" font-size="11" fill="#516478">Power production: <tspan font-weight="700" fill="#16794f">${prod} kW</tspan></text>
         <rect x="${align === "end" ? -112 : 0}" y="38" width="112" height="20" rx="10" fill="${badgeBg}" />
         <text x="${align === "end" ? -56 : 56}" y="52" text-anchor="middle" font-size="10.5" font-weight="700" fill="${badgeText}">${badgeLabel}</text>
       </g>
