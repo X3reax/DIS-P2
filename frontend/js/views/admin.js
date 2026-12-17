@@ -463,15 +463,32 @@ async function renderAnalysisView(container) {
             <div class="card-header"><div class="card-title">Energy Source Capacity Mix</div></div>
             <div class="table-wrap">
               <table>
-                <thead><tr><th>Source</th><th>Devices</th><th>Total Capacity</th></tr></thead>
+                <thead><tr><th>Source</th><th>Devices</th><th>Total Power</th></tr></thead>
                 <tbody>
-                  ${a.energy_source_mix.map((m) => `
+                  ${a.energy_source_mix.filter((m) => m.source !== "BATTERY_STORAGE").map((m) => `
                     <tr>
                       <td><strong>${m.source}</strong></td>
                       <td>${m.device_count}</td>
                       <td>${Number(m.total_capacity_kw).toFixed(1)} ${m.source === "BATTERY_STORAGE" ? "kWh" : "kW"}</td>
-                    </tr>
-                  `).join("")}
+                    </tr> 
+                  `).join("")}  
+                </tbody>
+              </table>
+            </div>
+          </div>
+          <div class="card">
+            <div class="card-header"><div class="card-title">Energy Capacity Mix</div></div>
+            <div class="table-wrap">
+              <table>
+                <thead><tr><th>Source</th><th>Devices</th><th>Total Capacity</th></tr></thead>
+                <tbody>
+                  ${a.energy_source_mix.filter((m) => m.source === "BATTERY_STORAGE").map((m) => `
+                    <tr>
+                      <td><strong>${m.source}</strong></td>
+                      <td>${m.device_count}</td>
+                      <td>${Number(m.total_capacity_kw).toFixed(1)} ${m.source === "BATTERY_STORAGE" ? "kWh" : "kW"}</td>
+                    </tr> 
+                  `).join("")}  
                 </tbody>
               </table>
             </div>
