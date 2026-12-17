@@ -1128,15 +1128,28 @@ async def admin_search(
 # Frontend SPA Static File Serving
 # ============================================================================
 
+class NoCacheStaticFiles(StaticFiles):
+    async def get_response(self, path: str, scope):
+        response = await super().get_response(path, scope)
+
+        response.headers["Cache-Control"] = (
+            "no-store, no-cache, must-revalidate, max-age=0"
+        )
+        response.headers["Pragma"] = "no-cache"
+        response.headers["Expires"] = "0"
+
+        return response
+
+
 FRONTEND_DIR = Path(__file__).resolve().parents[3] / "frontend"
 
 if FRONTEND_DIR.is_dir():
     css_dir = FRONTEND_DIR / "css"
     js_dir = FRONTEND_DIR / "js"
     if css_dir.is_dir():
-        app.mount("/css", StaticFiles(directory=str(css_dir)), name="css")
+        app.mount("/css", NoCacheStaticFiles(directory=str(css_dir)), name="css")
     if js_dir.is_dir():
-        app.mount("/js", StaticFiles(directory=str(js_dir)), name="js")
+        app.mount("/js", NoCacheStaticFiles(directory=str(js_dir)), name="js")
 
     @app.get("/", include_in_schema=False)
     def serve_index():
