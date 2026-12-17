@@ -15,8 +15,9 @@ import hashlib
 import math
 from datetime import datetime, timedelta, timezone
 from decimal import Decimal
+from zoneinfo import ZoneInfo
 
-LOCAL_UTC_OFFSET_HOURS = 2  # Finland, winter time (same convention as the seeder)
+HELSINKI_TIME_ZONE = ZoneInfo("Europe/Helsinki")
 BATTERY_EFFICIENCY = 0.95
 DEFAULT_GENERATOR_KW = 5.0
 DEFAULT_BATTERY_KWH = 10.0
@@ -46,8 +47,8 @@ def _minutes(ts: datetime) -> int:
 
 
 def local_hour(ts: datetime) -> float:
-    ts = _utc(ts)
-    return (ts.hour + ts.minute / 60 + LOCAL_UTC_OFFSET_HOURS) % 24
+    local_time = _utc(ts).astimezone(HELSINKI_TIME_ZONE)
+    return local_time.hour + local_time.minute / 60
 
 
 def _bump(hour: float, centre: float, width: float) -> float:

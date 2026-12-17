@@ -28,41 +28,33 @@ are required to run the platform services and test dependencies.
 
 ```bash
 python -m pip install -r requirements.txt
-python -m pip install -r requirements-dev.txt
+python -m pip install pytest
 ```
 
 Tests must use dedicated `lumigrid_test_*` databases only; never point tests at
 the demo databases. `poppler-utils` is optional and only needed to extract text
 from the design PDF for documentation work; the platform does not use it.
 
-### Start a single region
+### Start the platform
 
 ```bash
 cp .env.example .env
 docker compose up -d --build
 ```
 
-Open <http://localhost:8000>.
-
-The following APIs are also available in this mode:
-
-- Regional API: <http://localhost:8001>;
-- Analysis API: <http://localhost:8004>.
-
-### Start all three regions
-
-```bash
-cp .env.example .env
-docker-compose -f compose.multiregion.yaml up
-```
-
-Open <http://localhost:8000>. This starts services for:
+Open <http://localhost:8000>. `compose.yaml` starts independent stacks and streaming replicas for:
 
 - `SOUTH_WEST_FINLAND`;
 - `NORTH_FINLAND`;
 - `SOUTH_EAST_FINLAND`.
 
-To stop a deployment started with the main Compose file:
+For a lighter single-region local deployment (`SOUTH_WEST_FINLAND` by default):
+
+```bash
+docker compose -f compose.singleregion.yaml up -d --build
+```
+
+To stop the platform:
 
 ```bash
 docker compose down
@@ -74,12 +66,6 @@ To also remove databases, simulated data, and persistent volumes:
 docker compose down -v
 ```
 
-To stop the multi-region deployment:
-
-```bash
-docker compose -f compose.multiregion.yaml down
-```
-
 ## Sign in
 
 The sign-in screen lists demo accounts. Select an account to fill in its email and
@@ -89,23 +75,26 @@ The password for all demo accounts is `password123`.
 
 ### Market participants
 
-| User | Region |
-| --- | --- |
-| `johannes.virtanen@lumigrid.fi` | South-West Finland |
-| `olavi.makinen@lumigrid.fi` | North Finland |
-| `juhani.korhonen@lumigrid.fi` | South-East Finland |
+| User | Region | Devices |
+| --- | --- | --- |
+| Olavi Mäkinen (`olavi.makinen@lumigrid.fi`) | North Finland | Meter, battery |
+| Juhani Korhonen (`juhani.korhonen@lumigrid.fi`) | South-East Finland | Meter, wind generator, battery |
+| Matteo Vellei (`matteo.vellei@lumigrid.fi`) | South-West Finland | Meter, solar generator, battery |
+| Andrea Laisa (`andrea.laisa@lumigrid.fi`) | North Finland | Meter, wind generator, battery |
+| Antonio Oliva (`antonio.oliva@lumigrid.fi`) | South-East Finland | Meter, solar generator, battery |
+| Simon Ihrig (`simon.ihrig@lumigrid.fi`) | South-West Finland | Meter |
 
 You can also create a new participant from the sign-in screen.
 
 ### Administrators
 
-| Email | Level |
-| --- | --- |
-| `admin1@lumigrid.fi` | Level 1 — analysis |
-| `admin2@lumigrid.fi` | Level 2 — market operations |
-| `admin3@lumigrid.fi` | Level 3 — participant management |
-| `admin4@lumigrid.fi` | Level 4 — administrator management |
-| `admin5@lumigrid.fi` | Level 5 — full privileges |
+| Name | Email | Level |
+| --- | --- | --- |
+| Michele Cocco | `admin1@lumigrid.fi` | Level 1 — analysis |
+| Francesco Totti | `admin2@lumigrid.fi` | Level 2 — market operations |
+| Michael Jackson | `admin3@lumigrid.fi` | Level 3 — participant management |
+| Valentino Rossi | `admin4@lumigrid.fi` | Level 4 — administrator management |
+| Roberto Fellini | `admin5@lumigrid.fi` | Level 5 — full privileges |
 
 ## Features
 
@@ -149,31 +138,43 @@ show eight dates.
 PostgreSQL standbys stream WAL asynchronously; commits do not wait for them, and
 automatic failover is not configured.
 
-The deterministic seed creates 0/1/2/3/4 resources per participant as follows:
-South-East 1/1/3/2/3, South-West 2/1/3/4/0, North 1/2/1/3/3.
+The deterministic seed creates 0–4 optional resources per generated participant
+(meters are separate); every non-empty installation has a generator. Generators
+are 3–10 kW, batteries are 5–15 kWh, and prices remain €0.05–€0.25/kWh. Sources
+are solar/wind, weighted 70/30 solar/wind in South-West and South-East Finland
+and 30/70 in North Finland. With seed 42, the generated resource counts are:
+
+- South-East: 2/3/4/0/4/4/2/2/1/3
+- South-West: 2/3/1/3/2/3/2/0/0/3
+- North: 1/3/1/2/4/4/0/3/4/3
+
+The featured participants have fixed optional resource counts of 2/2 in
+South-West (Matteo and Simon), 2 in North (Andrea), and 2 in South-East (Antonio);
+each also has one mandatory meter.
 
 ## Known simplifications
 
 - **Replication:** PostgreSQL streaming replication is asynchronous for all tables. The design asks for synchronous (eager) replication on some tables. The prototype does not configure `synchronous_standby_names`. Justification: prototype scope; analytics reads tolerate seconds of lag; it trades consistency for simplicity and availability in a single-machine demo.
 - **Database separation:** the market PostgreSQL per region is a single database, not separate databases for participants, installations/devices and orders/trades. Justification: prototype scope; logical separation is kept at schema/table level.
+- **Solar production:** the profile has no seasonal variation or latitude-based adjustment.
+- **Wind production:** the profile is generic and smoothed, not driven by local weather.
+- **Consumption:** household profiles do not include seasonal heating demand.
+- **Batteries:** stored energy is modeled, but charge and discharge power limits are not.
 
 ## Tests
 
-Run the pytest suite in Docker Compose:
+Run the unit, API, and seed test suites locally with `pytest`:
 
 ```bash
-docker compose up --force-recreate test
+pytest -v tests/test_positions.py tests/test_orders.py tests/test_matching.py \
+  tests/test_auth_and_rbac.py tests/test_regional_api.py tests/test_wallet_monthly_reset.py \
+  tests/test_analysis_replica_errors.py tests/test_simulator.py tests/seed/
 ```
 
-To run a single test file:
-
-```bash
-docker compose run --rm test pytest -v tests/test_global_and_analysis.py
-```
-
-Tests require PostgreSQL, TimescaleDB, and Kafka. Some integration tests reset or
-initialize test data. Use a separate environment if you need to preserve current
-demo data.
+Database and Kafka integration tests (`test_settlement.py`, `test_concurrency.py`,
+`test_idempotency.py`, `test_integration.py`, `test_global_and_analysis.py`) require
+dedicated `lumigrid_test_*` databases and a running Kafka broker; see
+[docs/TESTS.md](docs/TESTS.md) for details. Never point tests at demo databases.
 
 ## Documentation
 

@@ -111,7 +111,7 @@ export const api = {
     const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString();
     return request(`/api/v1/admin/users${qs ? `?${qs}` : ""}`);
   },
-  createAdminUser: (payload) => request("/api/v1/admin/users", { method: "POST", body: payload }),
+  createAdministrator: (payload) => request("/api/v1/admin/administrators", { method: "POST", body: payload }),
   updateParticipantPermissions: (id, payload) =>
     request(`/api/v1/admin/participants/${id}/permissions`, { method: "PATCH", body: payload }),
   deleteAdminUser: (id, reason) =>

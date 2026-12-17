@@ -2,16 +2,19 @@ import { api, setSession } from "../api.js";
 import { showModal, showToast } from "../app.js";
 
 const DEMO_ACCOUNTS = [
-  { label: "Johannes Virtanen (Battery + Other, SW)", email: "johannes.virtanen@lumigrid.fi", pass: "password123" },
   { label: "Olavi Mäkinen (Battery, North)",          email: "olavi.makinen@lumigrid.fi",     pass: "password123" },
   { label: "Juhani Korhonen (Wind + Battery, SE)",    email: "juhani.korhonen@lumigrid.fi",   pass: "password123" },
+  { label: "Matteo Vellei (Solar + Battery, SW)",      email: "matteo.vellei@lumigrid.fi",     pass: "password123" },
+  { label: "Andrea Laisa (Wind + Battery, North)",     email: "andrea.laisa@lumigrid.fi",     pass: "password123" },
+  { label: "Antonio Oliva (Solar + Battery, SE)",      email: "antonio.oliva@lumigrid.fi",    pass: "password123" },
+  { label: "Simon Ihrig (Consumer, SW)",               email: "simon.ihrig@lumigrid.fi",       pass: "password123" },
 
   // Administrators emails
-  { label: "CEO (Admin L5)", email: "admin5@lumigrid.fi", pass: "password123" },
-  { label: "Sam Taylor (Admin L4)", email: "admin4@lumigrid.fi", pass: "password123" },
-  { label: "Compliance Officer (Admin L3)", email: "admin3@lumigrid.fi", pass: "password123" },
-  { label: "Grid Operator (Admin L2)", email: "admin2@lumigrid.fi", pass: "password123" },
-  { label: "Market Analyst (Admin L1)", email: "admin1@lumigrid.fi", pass: "password123" },
+  { label: "Roberto Fellini (Admin L5)", email: "admin5@lumigrid.fi", pass: "password123" },
+  { label: "Valentino Rossi (Admin L4)", email: "admin4@lumigrid.fi", pass: "password123" },
+  { label: "Michael Jackson (Admin L3)", email: "admin3@lumigrid.fi", pass: "password123" },
+  { label: "Francesco Totti (Admin L2)", email: "admin2@lumigrid.fi", pass: "password123" },
+  { label: "Michele Cocco (Admin L1)", email: "admin1@lumigrid.fi", pass: "password123" },
 ];
 
 export function renderLoginView(root, onAuthenticated) {

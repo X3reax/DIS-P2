@@ -21,7 +21,7 @@ from lumigrid.trading.settlement import settle_proposals
 
 
 @pytest.fixture
-def clean_db():
+def clean_db(prepare_test_databases):
     with get_db_session() as session:
         session.query(WalletLedger).delete()
         session.query(Trade).delete()

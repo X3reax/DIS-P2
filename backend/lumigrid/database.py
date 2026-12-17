@@ -7,8 +7,8 @@ from typing import Generator
 from sqlalchemy import create_engine, text, Engine
 from sqlalchemy.orm import sessionmaker, Session
 
-from backend.lumigrid.config import get_settings
-from backend.lumigrid.models import Base, GlobalBase, ReadingsBase
+from lumigrid.config import get_settings
+from lumigrid.models import Base, GlobalBase, ReadingsBase
 
 logger = logging.getLogger(__name__)
 

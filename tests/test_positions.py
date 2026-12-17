@@ -171,6 +171,97 @@ def test_battery_discharge_contribution(base_interval):
     assert pos.contributing_sources[0].price_eur_kwh == Decimal("0.22")
 
 
+def test_battery_charging_counts_as_consumption(base_interval):
+    p_id = uuid.uuid4()
+    meter_id = uuid.uuid4()
+    gen_id = uuid.uuid4()
+    bat_id = uuid.uuid4()
+
+    devices = [
+        DeviceInfo(id=meter_id, device_type=DeviceType.METER, name="Meter", active=True),
+        DeviceInfo(
+            id=gen_id,
+            device_type=DeviceType.GENERATOR,
+            name="Generator",
+            active=True,
+            production_max_kw=Decimal("5.0"),
+        ),
+        DeviceInfo(
+            id=bat_id,
+            device_type=DeviceType.BATTERY,
+            name="Battery",
+            active=True,
+            capacity_max_kwh=Decimal("10.0"),
+        ),
+    ]
+    readings = {
+        meter_id: DeviceReadingData(
+            device_id=meter_id,
+            interval_start=base_interval,
+            consumed_kwh=Decimal("1.0"),
+        ),
+        gen_id: DeviceReadingData(
+            device_id=gen_id,
+            interval_start=base_interval,
+            produced_kwh=Decimal("1.2"),
+        ),
+        bat_id: DeviceReadingData(
+            device_id=bat_id,
+            interval_start=base_interval,
+            consumed_kwh=Decimal("0.2"),
+            stored_energy_kwh=Decimal("5.2"),
+        ),
+    }
+
+    pos = calculate_participant_position(
+        participant_id=p_id,
+        region_id="SOUTH_WEST_FINLAND",
+        interval_start=base_interval,
+        buy_enabled=True,
+        sell_enabled=True,
+        devices=devices,
+        readings_by_device=readings,
+    )
+
+    assert pos.is_valid is True
+    assert pos.total_consumption_kwh == Decimal("1.2000")
+    assert pos.net_kwh == Decimal("0.0000")
+
+
+def test_negative_battery_consumption_is_invalid(base_interval):
+    p_id = uuid.uuid4()
+    bat_id = uuid.uuid4()
+    devices = [
+        DeviceInfo(
+            id=bat_id,
+            device_type=DeviceType.BATTERY,
+            name="Battery",
+            active=True,
+            capacity_max_kwh=Decimal("10.0"),
+        ),
+    ]
+    readings = {
+        bat_id: DeviceReadingData(
+            device_id=bat_id,
+            interval_start=base_interval,
+            consumed_kwh=Decimal("-0.2"),
+        ),
+    }
+
+    pos = calculate_participant_position(
+        participant_id=p_id,
+        region_id="SOUTH_WEST_FINLAND",
+        interval_start=base_interval,
+        buy_enabled=True,
+        sell_enabled=True,
+        devices=devices,
+        readings_by_device=readings,
+    )
+
+    assert pos.is_valid is False
+    assert pos.validation_error == f"Negative consumption on battery {bat_id}"
+
+
 def test_generator_exceeding_capacity_rejected(base_interval):
     """Production exceeding 15-minute kW capacity limit is invalid."""
     p_id = uuid.uuid4()

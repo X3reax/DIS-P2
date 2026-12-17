@@ -8,13 +8,13 @@ from decimal import Decimal
 
 from sqlalchemy import delete, select
 
-from backend.lumigrid.database import (
+from lumigrid.database import (
     SessionLocal,
     ReadingsSessionLocal,
     init_readings_db,
 )
-from backend.lumigrid.models import Device, Reading
-from backend.lumigrid.simulator.profiles import device_reading
+from lumigrid.models import Device, Reading
+from lumigrid.simulator.profiles import device_reading
 
 from scripts.seed.common import load_config
 from scripts.seed.validators import validate_readings_data

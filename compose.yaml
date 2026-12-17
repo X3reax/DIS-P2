@@ -68,7 +68,7 @@ services:
     environment:
       <<: *pg-env
       PGDATA: /var/lib/postgresql/data
-      POSTGRES_DB: lumigrid_market_global
+      POSTGRES_DB: lumigrid_global
       PRIMARY_HOST: postgres-global
       STANDBY_NAME: failover_standby
     ports: ["5436:5432"]
@@ -89,7 +89,7 @@ services:
         python -m scripts.seed.global_seed
       "
     environment:
-      GLOBAL_DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-global:5432/lumigrid_global
+      GLOBAL_DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-global:5432,postgres-global-standby:5432/lumigrid_global
       REGIONAL_DATABASE_URLS: SOUTH_WEST_FINLAND=postgresql+psycopg://lumigrid:lumigrid_secret@postgres-south-west:5432/lumigrid_market_south_west,NORTH_FINLAND=postgresql+psycopg://lumigrid:lumigrid_secret@postgres-north:5432/lumigrid_market_north,SOUTH_EAST_FINLAND=postgresql+psycopg://lumigrid:lumigrid_secret@postgres-south-east:5432/lumigrid_market_south_east
     depends_on:
       postgres-global:
@@ -163,7 +163,7 @@ services:
     restart: unless-stopped
     command: uvicorn lumigrid.api.global_app:app --host 0.0.0.0 --port 8000
     environment:
-      GLOBAL_DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-global:5432/lumigrid_global
+      GLOBAL_DATABASE_URL: postgresql+psycopg://lumigrid:lumigrid_secret@postgres-global:5432,postgres-global-standby:5432/lumigrid_global
       REGION_API_URLS: SOUTH_WEST_FINLAND=http://api-south-west:8000,NORTH_FINLAND=http://api-north:8000,SOUTH_EAST_FINLAND=http://api-south-east:8000
       ANALYSIS_API_URL: http://analysis-api:8000
       JWT_SECRET: ${JWT_SECRET:-lumigrid-mockup-dev-secret}

@@ -195,6 +195,8 @@ def compute_participant_dashboard(
     bat_kwh = Decimal("0.0000")
     market_bought_kwh = Decimal("0.0000")
     uncovered_kwh = Decimal("0.0000")
+    dashboard_ref_time = datetime.now(timezone.utc)
+    cutoff_24h = dashboard_ref_time - timedelta(hours=24)
 
     has_battery = any(d.device_type == DeviceType.BATTERY for d in devices)
     battery_cap_kwh = sum(
@@ -206,6 +208,8 @@ def compute_participant_dashboard(
         Decimal("0.0000"),
     )
     stored_kwh = Decimal("0.0000")
+    dashboard_ref_time = datetime.now(timezone.utc)
+    cutoff_24h = dashboard_ref_time - timedelta(hours=24)
 
     if device_ids:
         all_readings = list(
@@ -253,7 +257,7 @@ def compute_participant_dashboard(
             latest_cons_kw = round_energy(l_cons * Decimal("4"))
             latest_surplus_kw = round_energy(l_surplus * Decimal("4"))
 
-            dashboard_ref_time = last_update or datetime.now(timezone.utc)
+            dashboard_ref_time = last_update or dashboard_ref_time
             cutoff_24h = dashboard_ref_time - timedelta(hours=24)
 
             for pt in today_series[-12:]:

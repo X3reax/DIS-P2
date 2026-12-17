@@ -124,14 +124,14 @@ export function renderPieChart(slices) {
   `;
 }
 
-export function renderDonutGauge(percentage, mainText, subText = "", color = "#1db98a") {
+export function renderDonutGauge(percentage, mainText, subText = "", color = "#1db98a", size = 140) {
   const pct = Math.max(0, Math.min(100, percentage || 0));
   const r = 52;
   const c = 2 * Math.PI * r;
   const dash = (pct / 100) * c;
 
   return `
-    <svg viewBox="0 0 140 140" width="140" height="140" style="display:block;margin:0 auto;">
+    <svg viewBox="0 0 140 140" width="${size}" height="${size}" style="display:block;max-width:100%;max-height:100%;margin:0 auto;">
       <circle cx="70" cy="70" r="${r}" fill="none" stroke="#e6edf4" stroke-width="14" />
       <circle cx="70" cy="70" r="${r}" fill="none" stroke="${color}" stroke-width="14"
               stroke-dasharray="${dash.toFixed(1)} ${c.toFixed(1)}"

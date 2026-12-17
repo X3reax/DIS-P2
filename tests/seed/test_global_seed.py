@@ -5,8 +5,8 @@ from types import SimpleNamespace as NS
 from unittest.mock import MagicMock
 import pytest
 
-from backend.lumigrid.models import UserRole, AdministratorAction
-from backend.lumigrid.auth import verify_password
+from lumigrid.models import UserRole, AdministratorAction
+from lumigrid.auth import verify_password
 from scripts.seed import global_seed
 from scripts.seed.common import load_config, make_id
 from scripts.seed.validators import validate_global_data
@@ -348,3 +348,20 @@ def test_all_global_accounts_use_demo_password():
         )
 
     assert len(administrators) == 5
+
+
+def test_featured_admin_names_preserve_emails_and_levels():
+    admin_users, administrators = global_seed.create_administrators(config)
+    admins_by_id = {administrator.id: administrator for administrator in administrators}
+    expected = {
+        "admin1@lumigrid.fi": ("Michele Cocco", 1),
+        "admin2@lumigrid.fi": ("Francesco Totti", 2),
+        "admin3@lumigrid.fi": ("Michael Jackson", 3),
+        "admin4@lumigrid.fi": ("Valentino Rossi", 4),
+        "admin5@lumigrid.fi": ("Roberto Fellini", 5),
+    }
+
+    for user in admin_users:
+        name, level = expected[user.email]
+        assert user.legal_full_name == name
+        assert admins_by_id[user.id].admin_level == level

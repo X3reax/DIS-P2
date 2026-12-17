@@ -25,7 +25,7 @@ from lumigrid.trading.settlement import settle_proposals, expire_unmatched_inter
 
 
 @pytest.fixture
-def clean_db():
+def clean_db(prepare_test_databases):
     with get_db_session() as session:
         session.query(WalletMonthlyReset).delete()
         session.query(WalletLedger).delete()
