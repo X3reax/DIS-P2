@@ -8,7 +8,7 @@ const REGION_NAMES = {
 };
 
 export async function renderSummaryView(container) {
-  let period = "7d";
+  let period = "24h";
 
   async function load() {
     container.innerHTML = `<div class="card text-muted">Loading historical summary from Analysis Layer...</div>`;

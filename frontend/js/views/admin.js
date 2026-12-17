@@ -418,7 +418,7 @@ async function renderTradeManagement(container) {
 }
 
 async function renderAnalysisView(container) {
-  let period = "7d";
+  let period = "24h";
   async function load() {
     container.innerHTML = `<div class="card text-muted">Querying read-only Analysis Layer replicas...</div>`;
     try {
