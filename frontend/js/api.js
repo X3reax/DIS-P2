@@ -97,7 +97,7 @@ export const api = {
 
   // Market Participant
   getDashboard: () => request("/api/v1/participant/dashboard"),
-  getSummary: (period = "7d") => request(`/api/v1/participant/summary?period=${encodeURIComponent(period)}`),
+  getSummary: (period = "24h") => request(`/api/v1/participant/summary?period=${encodeURIComponent(period)}`),
   getDevices: () => request("/api/v1/participant/devices"),
   createDevice: (payload) => request("/api/v1/participant/devices", { method: "POST", body: payload }),
   updateDevice: (id, payload) => request(`/api/v1/participant/devices/${id}`, { method: "PATCH", body: payload }),
@@ -126,7 +126,7 @@ export const api = {
     const qs = new URLSearchParams(Object.entries(params).filter(([, v]) => v)).toString();
     return request(`/api/v1/admin/orders${qs ? `?${qs}` : ""}`);
   },
-  getAdminAnalysis: (period = "7d") => request(`/api/v1/admin/analysis?period=${encodeURIComponent(period)}`),
+  getAdminAnalysis: (period = "24h") => request(`/api/v1/admin/analysis?period=${encodeURIComponent(period)}`),
   getAdminActions: () => request("/api/v1/admin/actions"),
   createAdminAction: (payload) => request("/api/v1/admin/actions", { method: "POST", body: payload }),
   updateAdminAction: (id, payload) => request(`/api/v1/admin/actions/${id}`, { method: "PATCH", body: payload }),

@@ -40,20 +40,42 @@ from lumigrid.schemas import (
 )
 from lumigrid.trading.wallet_reset import classify_settlement, month_start_utc, next_month_start_utc
 
+from zoneinfo import ZoneInfo
+HELSINKI_TZ = ZoneInfo("Europe/Helsinki")
+
 CO2_KG_PER_KWH = Decimal("0.08")
 
+def period_cutoff(
+    period: str,
+    simulated_now: datetime,
+) -> Tuple[Optional[datetime], str]:
 
-def period_cutoff(period: str) -> Tuple[Optional[datetime], str]:
-    """Return (UTC cutoff datetime or None, human-readable label) for a period key."""
-    now = datetime.now(timezone.utc)
-    p = (period or "7d").lower()
-    if p == "24h":
-        return now - timedelta(hours=24), "Last 24 hours"
+    p = (period or "24h").lower()
+
+    if p == "7d":
+        return simulated_now - timedelta(days=7), "Last 7 days"
+
     if p == "30d":
-        return now - timedelta(days=30), "Last 30 days"
+        return simulated_now - timedelta(days=30), "Last 30 days"
+
     if p == "all":
         return None, "All time"
-    return now - timedelta(days=7), "Last 7 days"
+
+    return simulated_now - timedelta(hours=24), "Last 24 hours"
+
+
+def get_simulated_now(readings_db: Session) -> datetime:
+    latest = readings_db.scalar(
+        select(func.max(Reading.interval_start))
+    )
+
+    if latest is None:
+        return datetime.now(timezone.utc)
+
+    if latest.tzinfo is None:
+        latest = latest.replace(tzinfo=timezone.utc)
+
+    return latest
 
 
 def compute_region_summary(
@@ -195,7 +217,7 @@ def compute_participant_dashboard(
     bat_kwh = Decimal("0.0000")
     market_bought_kwh = Decimal("0.0000")
     uncovered_kwh = Decimal("0.0000")
-    dashboard_ref_time = datetime.now(timezone.utc)
+    dashboard_ref_time = get_simulated_now(readings_db)
     cutoff_24h = dashboard_ref_time - timedelta(hours=24)
 
     has_battery = any(d.device_type == DeviceType.BATTERY for d in devices)
@@ -208,7 +230,7 @@ def compute_participant_dashboard(
         Decimal("0.0000"),
     )
     stored_kwh = Decimal("0.0000")
-    dashboard_ref_time = datetime.now(timezone.utc)
+    dashboard_ref_time = get_simulated_now(readings_db)
     cutoff_24h = dashboard_ref_time - timedelta(hours=24)
 
     if device_ids:
@@ -241,7 +263,7 @@ def compute_participant_dashboard(
             today_series.append(
                 DashboardSeriesPoint(
                     interval_start=dt,
-                    label=dt.strftime("%H:%M"),
+                    label = dt.astimezone(HELSINKI_TZ).strftime("%H:%M"),
                     production_kw=p_kw,
                     consumption_kw=c_kw,
                 )
@@ -394,7 +416,8 @@ def compute_participant_summary(
     readings_db: Session,
 ) -> ParticipantSummarySchema:
     """Compute personal activity + anonymized regional market summary for a period."""
-    cutoff, period_label = period_cutoff(period)
+    simulated_now = get_simulated_now(readings_db)
+    cutoff, period_label = period_cutoff(period, simulated_now)
 
     devices: List[Device] = []
     for inst in participant.installations:
@@ -441,8 +464,8 @@ def compute_participant_summary(
         .where(Order.participant_id == participant.id)
     )
     if cutoff is not None:
-        sell_stmt = sell_stmt.where(Trade.executed_at >= cutoff)
-        buy_stmt = buy_stmt.where(Trade.executed_at >= cutoff)
+        sell_stmt = sell_stmt.where(Order.interval_start >= cutoff)
+        buy_stmt = buy_stmt.where(Order.interval_start >= cutoff)
 
     sold_kwh, sold_eur = db.execute(sell_stmt).one()
     bought_kwh, bought_eur = db.execute(buy_stmt).one()
@@ -454,41 +477,111 @@ def compute_participant_summary(
     co2_avoided = (produced_kwh * CO2_KG_PER_KWH).quantize(Decimal("0.01"))
 
     # Regional market stats (anonymized)
-    reg_stmt = select(Trade).where(Trade.region_id == participant.region_id).order_by(Trade.executed_at.asc())
+    reg_stmt = (
+        select(Trade, Order.interval_start)
+        .join(Order, Trade.buy_order_id == Order.id)
+        .where(Trade.region_id == participant.region_id)
+        .order_by(Order.interval_start.asc())
+    )
+
     if cutoff is not None:
-        reg_stmt = reg_stmt.where(Trade.executed_at >= cutoff)
-    reg_trades = list(db.scalars(reg_stmt).all())
+        reg_stmt = reg_stmt.where(Order.interval_start >= cutoff)
+
+    reg_rows = db.execute(reg_stmt).all()
+    reg_trades = [trade for trade, _ in reg_rows]
 
     reg_kwh = sum((Decimal(t.kwh) for t in reg_trades), Decimal("0.0000"))
     reg_eur = sum((Decimal(t.amount_eur) for t in reg_trades), Decimal("0.000000"))
-    reg_avg = round_money(reg_eur / reg_kwh) if reg_kwh > Decimal("0.0000") else None
+    reg_avg = round_money(reg_eur / reg_kwh) if reg_kwh > 0 else None
 
-    highest_price: Optional[Decimal] = None
-    highest_date: Optional[str] = None
-    lowest_price: Optional[Decimal] = None
-    lowest_date: Optional[str] = None
-    price_trend: List[PriceTrendPoint] = []
+    highest_price = None
+    highest_date = None
+    lowest_price = None
+    lowest_date = None
+    price_trend = []
 
-    if reg_trades:
-        buckets: Dict[str, List[Trade]] = defaultdict(list)
-        use_hourly = (period or "").lower() == "24h"
-        for t in reg_trades:
-            dt = t.executed_at
-            key = dt.strftime("%H:%M") if use_hourly else dt.strftime("%b %d")
-            buckets[key].append(t)
+    
+    if reg_rows:
+        buckets = defaultdict(list)
 
-        bucket_avgs: List[Tuple[str, Decimal]] = []
-        for label, b_trades in buckets.items():
-            b_kwh = sum((Decimal(x.kwh) for x in b_trades), Decimal("0.0000"))
-            b_eur = sum((Decimal(x.amount_eur) for x in b_trades), Decimal("0.000000"))
-            b_avg = round_money(b_eur / b_kwh) if b_kwh > 0 else round_money(Decimal(b_trades[0].price_eur_kwh))
-            bucket_avgs.append((label, b_avg))
-            price_trend.append(PriceTrendPoint(label=label, avg_price_eur_kwh=float(round(b_avg, 4))))
+        p = (period or "").lower()
+        is_24h = p == "24h"
+        bucket_seconds = 3600 if is_24h else 86400
 
-        hi_label, hi_val = max(bucket_avgs, key=lambda x: x[1])
-        lo_label, lo_val = min(bucket_avgs, key=lambda x: x[1])
-        highest_price, highest_date = hi_val, hi_label
-        lowest_price, lowest_date = lo_val, lo_label
+        for trade, interval_start in reg_rows:
+            if interval_start.tzinfo is None:
+                interval_start = interval_start.replace(tzinfo=timezone.utc)
+
+            if cutoff is not None:
+                elapsed = (interval_start - cutoff).total_seconds()
+
+                if elapsed < 0:
+                    continue
+
+                bucket_index = int(elapsed // bucket_seconds)
+
+                # Keep only the requested number of buckets.
+                max_buckets = 24 if is_24h else (7 if p == "7d" else 30)
+
+                if bucket_index >= max_buckets:
+                    continue
+
+                bucket_start = cutoff + timedelta(
+                    seconds=bucket_index * bucket_seconds
+                )
+            else:
+                bucket_start = interval_start.replace(
+                    minute=0 if is_24h else 0,
+                    second=0,
+                    microsecond=0,
+                )
+
+            buckets[bucket_start].append(trade)
+
+        bucket_avgs = []
+
+        for bucket_start in sorted(buckets):
+            trades = buckets[bucket_start]
+
+            bucket_kwh = sum(
+                (Decimal(t.kwh) for t in trades),
+                Decimal("0.0000"),
+            )
+            bucket_eur = sum(
+                (Decimal(t.amount_eur) for t in trades),
+                Decimal("0.000000"),
+            )
+
+            if bucket_kwh <= 0:
+                continue
+
+            avg_price = round_money(bucket_eur / bucket_kwh)
+            local_time = bucket_start.astimezone(HELSINKI_TZ)
+
+            label = (
+                local_time.strftime("%H:%M")
+                if is_24h
+                else local_time.strftime("%d %b")
+            )
+
+            bucket_avgs.append((label, avg_price))
+
+            price_trend.append(
+                PriceTrendPoint(
+                    label=label,
+                    avg_price_eur_kwh=float(round(avg_price, 4)),
+                )
+            )
+
+        if bucket_avgs:
+            highest_date, highest_price = max(
+                bucket_avgs, key=lambda x: x[1]
+            )
+            lowest_date, lowest_price = min(
+                bucket_avgs, key=lambda x: x[1]
+            )
+
+
 
     return ParticipantSummarySchema(
         participant_id=participant.id,
