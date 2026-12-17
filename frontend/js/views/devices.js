@@ -175,7 +175,6 @@ export async function renderDevicesView(container) {
                   <label class="form-label">Selling price (€/kWh)</label>
                   <input name="selling_price_eur_kwh" type="number" step="0.01" min="0" class="form-control" value="${Number(dev.selling_price_eur_kwh || 0).toFixed(2)}" required />
                 </div>
-              ` : ""}
               <div class="form-group">
                 <label class="form-label">Status</label>
                 <select name="active" class="form-control">
@@ -183,6 +182,7 @@ export async function renderDevicesView(container) {
                   <option value="false" ${!dev.active ? "selected" : ""}>Off</option>
                 </select>
               </div>
+              ` : ""}
               <div class="modal-footer" style="justify-content:space-between;">
                 ${dev.device_type !== "METER"
                   ? `<button type="button" id="delete-dev-btn" class="btn btn-danger btn-sm">Delete Device</button>`
