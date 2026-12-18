@@ -9,9 +9,11 @@ const appRoot = document.getElementById("app");
 const modalRoot = document.getElementById("modal-root");
 const toastContainer = document.getElementById("toast-container");
 
+
+
 let state = {
   user: getStoredUser(),
-  route: null,
+  route: localStorage.getItem("current-page"),
   refreshTimer: null,
 };
 
@@ -225,6 +227,7 @@ async function renderApp() {
   appRoot.querySelectorAll("[data-nav]").forEach((btn) => {
     btn.addEventListener("click", () => {
       state.route = btn.dataset.nav;
+      localStorage.setItem("current-page", state.route);
       renderApp();
     });
   });
