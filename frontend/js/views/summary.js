@@ -41,27 +41,42 @@ export async function renderSummaryView(container) {
 
         <div class="grid-5">
           <div class="card">
-            <div class="card-subtitle">☀ Produced</div>
+            <div class="card-title-wrap">
+              <span class="card-icon" style="background:#e3f5ec;color:#16794f;">☀</span>
+              <span class="card-subtitle" style="font-weight:600;color:var(--text-900);">Produced</span>
+            </div>
             <div class="kpi-value">${Number(act.produced_kwh).toFixed(1)}<span class="kpi-unit">kWh</span></div>
             <div class="kpi-sub">All devices</div>
-          </div>
+          </div>  
           <div class="card">
-            <div class="card-subtitle">⌂ Consumed</div>
+            <div class="card-title-wrap">
+              <span class="card-icon" style="background:#fef3e2;color:#d9822b;">⌂</span>
+              <span class="card-subtitle" style="font-weight:600;color:var(--text-900);">Consumed</span>
+            </div>
             <div class="kpi-value">${Number(act.consumed_kwh).toFixed(1)}<span class="kpi-unit">kWh</span></div>
             <div class="kpi-sub">Total used</div>
           </div>
           <div class="card">
-            <div class="card-subtitle">↑ Sold</div>
+            <div class="card-title-wrap">
+              <span class="card-icon" style="background:#eaf1ff;color:#2f6fed;">↑</span>
+              <span class="card-subtitle" style="font-weight:600;color:var(--text-900);">Sold</span>
+            </div>
             <div class="kpi-value">${Number(act.sold_kwh).toFixed(1)}<span class="kpi-unit">kWh</span></div>
             <div class="kpi-sub text-green">+€${Number(act.sold_eur).toFixed(2)} earned</div>
           </div>
           <div class="card">
-            <div class="card-subtitle">↓ Bought</div>
+            <div class="card-title-wrap">
+              <span class="card-icon" style="background:#eaf1ff;color:#2f6fed;">↓</span>
+              <span class="card-subtitle" style="font-weight:600;color:var(--text-900);">Bought</span>
+            </div>
             <div class="kpi-value">${Number(act.bought_kwh).toFixed(1)}<span class="kpi-unit">kWh</span></div>
             <div class="kpi-sub text-blue">-€${Number(act.bought_eur).toFixed(2)} spent</div>
           </div>
           <div class="card">
-            <div class="card-subtitle">🍃 CO₂ avoided</div>
+            <div class="card-title-wrap">
+              <span class="card-icon" style="background:#e3f5ec;color:#16794f;">🍃</span>
+              <span class="card-subtitle" style="font-weight:600;color:var(--text-900);">CO₂ avoided</span>
+            </div>
             <div class="kpi-value">${Number(act.co2_avoided_kg).toFixed(1)}<span class="kpi-unit">kg</span></div>
             <div class="kpi-sub">Est. 0.08 kg CO₂/kWh</div>
           </div>
