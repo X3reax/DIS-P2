@@ -64,16 +64,19 @@ def test_featured_participants_preserve_generated_seed_and_resources():
     all_wallets = generated_wallets + feature_wallets
 
     assert len(generated) == 30
-    assert len(all_participants) == 34
+    assert len(all_participants) == 35
     assert Counter(participant.region_id for participant in all_participants) == {
         "SOUTH_EAST_FINLAND": 11,
         "SOUTH_WEST_FINLAND": 12,
-        "NORTH_FINLAND": 11,
+        "NORTH_FINLAND": 12,
     }
-    assert len(all_installations) == 34
-    assert len(all_devices) == 109
+    assert len(all_installations) == 35
+    assert len(all_devices) == 111
 
     expected_resources = {
+        "Olavi Mäkinen": {
+            DeviceType.BATTERY: (None, "10.0", None),
+        },
         "Matteo Vellei": {
             DeviceType.GENERATOR: (EnergySource.SOLAR_PANEL, "5.0", "0.15"),
             DeviceType.BATTERY: (None, "10.0", None),
@@ -89,6 +92,7 @@ def test_featured_participants_preserve_generated_seed_and_resources():
         "Simon Ihrig": {},
     }
     expected_regions = {
+        "Olavi Mäkinen": "NORTH_FINLAND",
         "Matteo Vellei": "SOUTH_WEST_FINLAND",
         "Andrea Laisa": "NORTH_FINLAND",
         "Antonio Oliva": "SOUTH_EAST_FINLAND",
@@ -146,7 +150,7 @@ def test_featured_participants_preserve_generated_seed_and_resources():
         participants_per_region={
             "SOUTH_EAST_FINLAND": 11,
             "SOUTH_WEST_FINLAND": 12,
-            "NORTH_FINLAND": 11,
+            "NORTH_FINLAND": 12,
         },
     )
 
