@@ -47,10 +47,13 @@ CO2_KG_PER_KWH = Decimal("0.08")
 
 def period_cutoff(
     period: str,
-    simulated_now: datetime,
+    simulated_now: datetime = None,
 ) -> Tuple[Optional[datetime], str]:
 
     p = (period or "24h").lower()
+
+    if (simulated_now == None):
+        simulated_now = datetime.now(timezone.utc)
 
     if p == "7d":
         return simulated_now - timedelta(days=7), "Last 7 days"
