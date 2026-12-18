@@ -2,6 +2,7 @@ import { api } from "../api.js";
 import { renderDonutGauge, renderDualAreaChart, renderPieChart, renderSparkline } from "../charts.js";
 
 export async function renderDashboardView(container) {
+  // Present live energy, battery, earnings, and monthly wallet data for the signed-in participant.
   if (!container.dataset.loaded) {
     container.innerHTML = `<div class="card text-muted">Loading live telemetry...</div>`;
   }
@@ -9,6 +10,7 @@ export async function renderDashboardView(container) {
     const d = await api.getDashboard();
     const snapshot = JSON.stringify(d);
 
+    // Avoid rebuilding charts and event handlers when a refresh returns unchanged data.
     if (
       container.dataset.loaded === "true" &&
       container.dataset.snapshot === snapshot

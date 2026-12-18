@@ -9,6 +9,7 @@ const SOURCE_LABELS = {
 };
 
 export async function renderDevicesView(container) {
+  // Manage participant devices, including registration, editing, activation, and deletion.
   let selectedType = "GENERATOR";
   let devices = [];
 
@@ -138,6 +139,7 @@ export async function renderDevicesView(container) {
     container.querySelector("#device-create-form").addEventListener("submit", async (e) => {
       e.preventDefault();
       const fd = new FormData(e.target);
+      // Include only the capacity or production fields relevant to the selected device type.
       const payload = {
         device_type: selectedType,
         name: fd.get("name"),

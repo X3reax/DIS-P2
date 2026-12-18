@@ -3,6 +3,7 @@ import { showModal, showToast } from "../app.js";
 import { renderDonutGauge, renderFinlandMap, renderSparkline } from "../charts.js";
 
 export async function renderAdminView(container, section, currentUser) {
+  // Route the selected administrator section to its dedicated view.
   if (section === "control-center") {
     await renderControlCenter(container);
   } else if (section === "users") {
@@ -17,6 +18,7 @@ export async function renderAdminView(container, section, currentUser) {
 }
 
 async function renderControlCenter(container) {
+  // Show cross-region system health and live energy totals with an interactive map.
   let mapZoom = 1;
   container.innerHTML = `<div class="card text-muted">Loading cross-region telemetry...</div>`;
   try {
@@ -101,6 +103,7 @@ async function renderControlCenter(container) {
 }
 
 async function renderUserManagement(container, currentUser) {
+  // Search and filter accounts, then manage participant permissions and admin levels.
   let filterRegion = "";
   let filterRole = "";
   let searchQ = "";
@@ -345,6 +348,7 @@ function openCreateAdminModal(onCreated) {
 }
 
 async function renderTradeManagement(container) {
+  // Supervise executed trades and open orders, optionally scoped to one region.
   let regionFilter = "";
   async function load() {
     container.innerHTML = `<div class="card text-muted">Loading trades and orders...</div>`;
@@ -418,6 +422,7 @@ async function renderTradeManagement(container) {
 }
 
 async function renderAnalysisView(container) {
+  // Display read-only cross-region statistics, capacity mix, and price anomaly alerts.
   let period = "7d";
   async function load() {
     container.innerHTML = `<div class="card text-muted">Querying read-only Analysis Layer replicas...</div>`;
@@ -501,6 +506,7 @@ async function renderAnalysisView(container) {
 }
 
 async function renderAuditLogsView(container, currentUser) {
+  // Show the append-only administrator audit history and the current action-level requirements.
   container.innerHTML = `<div class="card text-muted">Loading audit logs...</div>`;
   try {
     const [logs, actions] = await Promise.all([api.getAuditLogs(100), api.getAdminActions()]);

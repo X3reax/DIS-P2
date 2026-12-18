@@ -8,6 +8,7 @@ const REGION_NAMES = {
 };
 
 export async function renderSummaryView(container) {
+  // Combine personal activity and trades with anonymized regional market statistics.
   let period = "7d";
 
   async function load() {

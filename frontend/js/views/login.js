@@ -18,6 +18,7 @@ const DEMO_ACCOUNTS = [
 ];
 
 export function renderLoginView(root, onAuthenticated) {
+  // Provide sign-in, demo-account autofill, and participant registration on one screen.
   root.innerHTML = `
     <div class="login-page">
       <svg class="login-wave" viewBox="0 0 400 200" aria-hidden="true">
