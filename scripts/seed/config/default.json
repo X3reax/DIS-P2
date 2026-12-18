@@ -17,11 +17,22 @@
     
     "demo_names": {
       "SOUTH_WEST_FINLAND": "Johannes Virtanen",
-      "NORTH_FINLAND": "Olavi Mäkinen",
       "SOUTH_EAST_FINLAND": "Juhani Korhonen"
     },
 
     "featured_participants": [
+      {
+        "name": "Olavi Mäkinen",
+        "email": "olavi.makinen@lumigrid.fi",
+        "region_id": "NORTH_FINLAND",
+        "resources": [
+          {
+            "device_type": "BATTERY",
+            "name": "Battery",
+            "capacity_max_kwh": "10.0"
+          }
+        ]
+      },
       {
         "name": "Matteo Vellei",
         "email": "matteo.vellei@lumigrid.fi",
