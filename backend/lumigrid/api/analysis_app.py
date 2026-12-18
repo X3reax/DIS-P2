@@ -14,7 +14,7 @@ from sqlalchemy import select
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.orm import Session, sessionmaker
 
-from lumigrid.api.queries import compute_participant_summary, compute_region_summary, period_cutoff
+from lumigrid.api.queries import compute_participant_summary, compute_region_summary, period_cutoff, get_simulated_now
 from lumigrid.config import get_settings, round_energy, round_money
 from lumigrid.database import build_engine
 from lumigrid.models import (
@@ -216,7 +216,8 @@ def get_cross_region_analysis(
     provider: AnalysisSessionProvider = Depends(get_analysis_provider),
 ):
     """Run cross-region analytical queries for Administrators (prices, energy mix, REMIT alerts)."""
-    cutoff, _ = period_cutoff(period)
+    # simulated_now = get_simulated_now(readings_db)
+    cutoff, period_label = period_cutoff(period, None)
     regions = provider.configured_regions()
 
     region_metrics: List[RegionMetricsSchema] = []
