@@ -89,6 +89,7 @@ function openProfileModal(user) {
         </div>
         <div class="modal-footer" style="justify-content:space-between;">
           <button type="button" id="gdpr-delete-btn" class="btn btn-danger btn-sm">Delete / Anonymize Account</button>
+          <button type="button" id="logout-btn" class="btn btn-primary">Sign out</button>
           <div style="display:flex;gap:0.5rem;">
             <button type="button" class="btn btn-secondary" data-close-modal>Cancel</button>
             <button type="submit" class="btn btn-primary">Save</button>
@@ -130,6 +131,13 @@ function openProfileModal(user) {
         } catch (err) {
           showToast(err.detail || "Failed to delete account", "error");
         }
+      });
+      modal.querySelector("#logout-btn").addEventListener("click", () => {
+        clearSession();
+        state.user = null;
+        state.route = null;
+        close();
+        renderApp();
       });
     },
   });
@@ -185,7 +193,6 @@ async function renderApp() {
 
         <div class="sidebar-footer">
           <div class="sidebar-tagline">Open energy data for a cleaner, more resilient grid — together.</div>
-          <button type="button" id="logout-btn" class="logout-btn">Sign out</button>
         </div>
       </aside>
 
@@ -230,13 +237,6 @@ async function renderApp() {
       localStorage.setItem("current-page", state.route);
       renderApp();
     });
-  });
-
-  appRoot.querySelector("#logout-btn").addEventListener("click", () => {
-    clearSession();
-    state.user = null;
-    state.route = null;
-    renderApp();
   });
 
   appRoot.querySelector("#profile-trigger").addEventListener("click", () => openProfileModal(user));
