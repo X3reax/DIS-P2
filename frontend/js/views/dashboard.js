@@ -117,11 +117,13 @@ export async function renderDashboardView(container) {
             { value: Number(src.generator_pct), color: "#16794f" },
             { value: Number(src.battery_pct), color: "#6fd4b6" },
             { value: Number(src.market_pct), color: "#2f6fed" },
+            { value: Number(src.unmatched_pct || 0), color: "#c4ccd6" },
           ])}
           <div style="margin-top:0.9rem;display:flex;flex-direction:column;gap:0.35rem;font-size:0.82rem;">
             <div><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:#16794f;margin-right:6px;"></span><strong>${src.generator_pct}%</strong> Own Generation (direct)</div>
             <div><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:#6fd4b6;margin-right:6px;"></span><strong>${src.battery_pct}%</strong> Battery</div>
             <div><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:#2f6fed;margin-right:6px;"></span><strong>${src.market_pct}%</strong> Bought on the market</div>
+            <div><span style="display:inline-block;width:10px;height:10px;border-radius:3px;background:#c4ccd6;margin-right:6px;"></span><strong>${src.unmatched_pct || 0}%</strong> Other</div>
           </div>
         </div>
 
