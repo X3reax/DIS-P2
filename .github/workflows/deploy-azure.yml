@@ -7,6 +7,12 @@ on:
     paths-ignore:
       - "docs/**"
   workflow_dispatch:
+    inputs:
+      prune_volumes:
+        description: "Prune database volumes before redeploying (use after breaking schema changes; preserves Caddy TLS certs)"
+        type: boolean
+        required: false
+        default: false
 
 concurrency:
   group: deploy-azure
@@ -53,6 +59,7 @@ jobs:
           AZURE_VM_HOST: ${{ secrets.AZURE_VM_HOST }}
           AZURE_VM_USER: ${{ secrets.AZURE_VM_USER || 'azureuser' }}
           LUMIGRID_DOMAIN: ${{ secrets.LUMIGRID_DOMAIN }}
+          PRUNE_VOLUMES: ${{ inputs.prune_volumes == true }}
         run: |
           SSH_OPTS=(-i ~/.ssh/deploy_key -o BatchMode=yes -o ConnectTimeout=15)
 
@@ -71,11 +78,17 @@ jobs:
             --exclude='.env' \
             --exclude='PROJECT PLAN.md' \
             -czf - . | ssh "${SSH_OPTS[@]}" "${AZURE_VM_USER}@${AZURE_VM_HOST}" \
-              "sudo mkdir -p /opt/lumigrid && sudo chown -R ${AZURE_VM_USER}:${AZURE_VM_USER} /opt/lumigrid && tar -xzf - -C /opt/lumigrid"
+              "sudo mkdir -p /opt/lumigrid && sudo chown -R ${AZURE_VM_USER}:${AZURE_VM_USER} /opt/lumigrid && rm -rf /opt/lumigrid/backend/alembic && tar -xzf - -C /opt/lumigrid"
+
+          BOOTSTRAP_ARGS=("${LUMIGRID_DOMAIN}")
+          if [[ "${PRUNE_VOLUMES}" == "true" ]]; then
+            echo "==> Prune volumes enabled: database volumes will be wiped before redeploying."
+            BOOTSTRAP_ARGS=(--prune-volumes "${LUMIGRID_DOMAIN}")
+          fi
 
           echo "==> Building image and updating containers..."
           ssh "${SSH_OPTS[@]}" "${AZURE_VM_USER}@${AZURE_VM_HOST}" \
-            "chmod +x /opt/lumigrid/deploy/azure/vm-bootstrap.sh && /opt/lumigrid/deploy/azure/vm-bootstrap.sh '${LUMIGRID_DOMAIN}'"
+            "chmod +x /opt/lumigrid/deploy/azure/vm-bootstrap.sh && /opt/lumigrid/deploy/azure/vm-bootstrap.sh $(printf '%q ' "${BOOTSTRAP_ARGS[@]}")"
 
       - name: Verify public HTTPS health endpoint
         env:

@@ -3,10 +3,40 @@
 set -euo pipefail
 
 APP_DIR="${APP_DIR:-/opt/lumigrid}"
-DOMAIN="${1:-${DOMAIN:-}}"
+POSITIONAL_DOMAIN=""
+PRUNE_VOLUMES="${PRUNE_VOLUMES:-false}"
 
+while [[ $# -gt 0 ]]; do
+  case "$1" in
+    --prune-volumes)
+      PRUNE_VOLUMES=true
+      shift
+      ;;
+    -h|--help)
+      echo "Usage: $0 [--prune-volumes] <domain>" >&2
+      exit 0
+      ;;
+    -*)
+      echo "Unknown option: $1" >&2
+      echo "Usage: $0 [--prune-volumes] <domain>" >&2
+      exit 1
+      ;;
+    *)
+      if [[ -z "$POSITIONAL_DOMAIN" ]]; then
+        POSITIONAL_DOMAIN="$1"
+        shift
+      else
+        echo "Unexpected argument: $1" >&2
+        echo "Usage: $0 [--prune-volumes] <domain>" >&2
+        exit 1
+      fi
+      ;;
+  esac
+done
+
+DOMAIN="${POSITIONAL_DOMAIN:-${DOMAIN:-}}"
 if [[ -z "$DOMAIN" ]]; then
-  echo "Usage: $0 <domain>" >&2
+  echo "Usage: $0 [--prune-volumes] <domain>" >&2
   exit 1
 fi
 
@@ -57,8 +87,25 @@ sudo docker build -t lumigrid-app:latest .
 echo "==> Pulling database, Kafka, and Caddy images..."
 sudo docker compose -f compose.yaml -f deploy/azure/compose.azure.yaml pull --ignore-buildable
 
+if [[ "$PRUNE_VOLUMES" == "true" ]]; then
+  echo "==> Pruning database volumes (preserving Caddy TLS volumes)..."
+  sudo docker compose -f compose.yaml -f deploy/azure/compose.azure.yaml down --remove-orphans
+  DB_VOLUMES="$(sudo docker compose -f compose.yaml config --format json | python3 -c 'import json,sys; d=json.load(sys.stdin); print("\n".join(v["name"] for v in d.get("volumes", {}).values() if v.get("name")))')"
+  for vol in $DB_VOLUMES; do
+    if sudo docker volume inspect "$vol" >/dev/null 2>&1; then
+      echo "    Removing volume: $vol"
+      sudo docker volume rm "$vol"
+    fi
+  done
+fi
+
 echo "==> Starting full 3-region LumiGrid stack + Caddy reverse proxy..."
 sudo docker compose -f compose.yaml -f deploy/azure/compose.azure.yaml up -d --no-build --remove-orphans
+
+if [[ "$PRUNE_VOLUMES" == "true" ]] && sudo docker container inspect lumigrid-caddy >/dev/null 2>&1; then
+  echo "==> Pruning leftover anonymous volumes..."
+  sudo docker volume prune -f >/dev/null || true
+fi
 
 echo "==> Waiting for Global API health (first boot initializes 17 DBs + 3 Kafkas; usually 2-4 min)..."
 MAX_WAIT=360

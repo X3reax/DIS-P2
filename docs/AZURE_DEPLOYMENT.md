@@ -142,6 +142,10 @@ In your GitHub repository, go to **Settings → Secrets and variables → Action
 
 Once those secrets are configured and this branch is merged into `main`, every push/merge to `main` will automatically sync the code to the VM, rebuild `lumigrid-app:latest`, run Alembic migrations, update changed containers, and verify `https://<LUMIGRID_DOMAIN>/api/health`.
 
+### Pruning Database Volumes After Schema Changes
+
+Normal pushes to `main` preserve all database volumes and rely on incremental Alembic migrations (`alembic upgrade head`). If you modify an already-applied migration or make a breaking schema change that requires a clean database reset, trigger the workflow manually via **Actions → Deploy LumiGrid to Azure → Run workflow** and enable **`prune_volumes`**. This tears down the stack, removes all 17 PostgreSQL/TimescaleDB volumes from `compose.yaml` (while preserving Caddy's `caddy_data`/`caddy_config` TLS certificate volumes), and re-initializes and re-seeds every database from scratch.
+
 ## Sharing with Your Teacher
 
 Once `./deploy/azure/manage.sh status` reports `HTTPS Health: OK`, send your teacher:
