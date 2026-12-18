@@ -8,7 +8,7 @@ This guide deploys the full 3-region LumiGrid stack (`SOUTH_WEST_FINLAND`, `NORT
 - **Automatic HTTPS via Caddy** (`caddy:2-alpine`): terminates TLS on ports `80`/`443` with a free Let's Encrypt certificate for your custom domain and reverse-proxies traffic to `global-api:8000`.
 - **Internal services locked down**:
   - Azure Network Security Group (`lumigrid-vm-nsg`) and UFW allow **only** TCP `22` (SSH, key-only), TCP `80`, TCP `443`, and UDP `443`.
-  - `deploy/azure/compose.azure.yaml` strips all host port bindings from PostgreSQL, TimescaleDB, Kafka, Regional APIs, and Analysis API (`global-api` binds strictly to `127.0.0.1:8000`).
+  - Internal services (PostgreSQL, TimescaleDB, Kafka, Regional APIs, and Analysis API) do not publish host ports in `compose.yaml`, and `global-api` binds strictly to `127.0.0.1:8000`.
   - A cryptographically random `JWT_SECRET` is generated automatically in `/opt/lumigrid/.env` on the VM.
   - Docker log rotation (`10m` x 3 files per container) prevents the 5-second DEMO simulator from filling the disk.
 

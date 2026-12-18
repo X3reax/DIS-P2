@@ -3,13 +3,9 @@
 #   docker compose -f compose.yaml -f deploy/azure/compose.azure.yaml up -d --no-build
 #
 # What this override does:
-#   1. Tags all 18 Python services with a single pre-built image (lumigrid-app:latest)
-#      so `docker build -t lumigrid-app:latest .` runs once instead of 18x.
-#   2. Removes all public host port bindings on internal databases, replicas, Kafka,
-#      regional APIs, and analysis API (defense-in-depth alongside Azure NSG + UFW).
-#   3. Binds global-api strictly to 127.0.0.1:8000 for local health checks and adds
-#      Caddy (ports 80/443) for automatic Let's Encrypt HTTPS on your custom domain.
-#   4. Caps Docker json-file logs across all services so continuous DEMO simulation
+#   1. Adds Caddy (ports 80/443) for automatic Let's Encrypt HTTPS on your custom domain
+#      and configures global-api to trust proxy headers from Caddy.
+#   2. Caps Docker json-file logs across all services so continuous DEMO simulation
 #      cannot exhaust the VM OS disk.
 
 x-log-limits: &log-limits
@@ -18,17 +14,7 @@ x-log-limits: &log-limits
     max-size: "10m"
     max-file: "3"
 
-x-app-image: &app-image
-  image: lumigrid-app:latest
-  logging: *log-limits
-
-x-internal-service: &internal-service
-  ports: !reset []
-  logging: *log-limits
-
-x-internal-app: &internal-app
-  image: lumigrid-app:latest
-  ports: !reset []
+x-logged-service: &logged-service
   logging: *log-limits
 
 services:
@@ -59,62 +45,59 @@ services:
   # ============================================================================
   # GLOBAL ENTRY LAYER + ANALYSIS LAYER
   # ============================================================================
-  postgres-global: *internal-service
-  postgres-global-standby: *internal-service
-  init-global-db: *app-image
-  analysis-api: *internal-app
+  postgres-global: *logged-service
+  postgres-global-standby: *logged-service
+  init-global-db: *logged-service
+  analysis-api: *logged-service
 
   global-api:
-    image: lumigrid-app:latest
     logging: *log-limits
     command: uvicorn lumigrid.api.global_app:app --host 0.0.0.0 --port 8000 --proxy-headers --forwarded-allow-ips='*'
-    ports: !override
-      - "127.0.0.1:8000:8000"
 
   # ============================================================================
   # REGION 1: SOUTH_WEST_FINLAND
   # ============================================================================
-  postgres-south-west: *internal-service
-  postgres-south-west-standby: *internal-service
-  postgres-south-west-analysis: *internal-service
-  timescaledb-south-west: *internal-service
-  timescaledb-south-west-replica: *internal-service
-  kafka-south-west: *internal-service
-  init-db-south-west: *app-image
-  simulator-south-west: *app-image
-  consumer-south-west: *app-image
-  engine-south-west: *app-image
-  api-south-west: *internal-app
+  postgres-south-west: *logged-service
+  postgres-south-west-standby: *logged-service
+  postgres-south-west-analysis: *logged-service
+  timescaledb-south-west: *logged-service
+  timescaledb-south-west-replica: *logged-service
+  kafka-south-west: *logged-service
+  init-db-south-west: *logged-service
+  simulator-south-west: *logged-service
+  consumer-south-west: *logged-service
+  engine-south-west: *logged-service
+  api-south-west: *logged-service
 
   # ============================================================================
   # REGION 2: NORTH_FINLAND
   # ============================================================================
-  postgres-north: *internal-service
-  postgres-north-standby: *internal-service
-  postgres-north-analysis: *internal-service
-  timescaledb-north: *internal-service
-  timescaledb-north-replica: *internal-service
-  kafka-north: *internal-service
-  init-db-north: *app-image
-  simulator-north: *app-image
-  consumer-north: *app-image
-  engine-north: *app-image
-  api-north: *internal-app
+  postgres-north: *logged-service
+  postgres-north-standby: *logged-service
+  postgres-north-analysis: *logged-service
+  timescaledb-north: *logged-service
+  timescaledb-north-replica: *logged-service
+  kafka-north: *logged-service
+  init-db-north: *logged-service
+  simulator-north: *logged-service
+  consumer-north: *logged-service
+  engine-north: *logged-service
+  api-north: *logged-service
 
   # ============================================================================
   # REGION 3: SOUTH_EAST_FINLAND
   # ============================================================================
-  postgres-south-east: *internal-service
-  postgres-south-east-standby: *internal-service
-  postgres-south-east-analysis: *internal-service
-  timescaledb-south-east: *internal-service
-  timescaledb-south-east-replica: *internal-service
-  kafka-south-east: *internal-service
-  init-db-south-east: *app-image
-  simulator-south-east: *app-image
-  consumer-south-east: *app-image
-  engine-south-east: *app-image
-  api-south-east: *internal-app
+  postgres-south-east: *logged-service
+  postgres-south-east-standby: *logged-service
+  postgres-south-east-analysis: *logged-service
+  timescaledb-south-east: *logged-service
+  timescaledb-south-east-replica: *logged-service
+  kafka-south-east: *logged-service
+  init-db-south-east: *logged-service
+  simulator-south-east: *logged-service
+  consumer-south-east: *logged-service
+  engine-south-east: *logged-service
+  api-south-east: *logged-service
 
 volumes:
   caddy_data:
