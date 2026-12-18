@@ -67,13 +67,13 @@ export async function renderDevicesView(container) {
               </div>
             ` : `
               <div class="form-group">
-                <label class="form-label">Max capacity (kWh)</label>
+                <label class="form-label">Max capacity <span class="muted">(kWh)</span></label>
                 <input name="capacity_max_kwh" type="number" step="0.1" min="0.1" class="form-control" placeholder="12.5" required />
               </div>
             `}
 
             <div class="form-group">
-              <label class="form-label">Selling price (€/kWh)</label>
+              <label class="form-label">Selling price <span class="muted">(€/kWh)</span></label>
               <input name="selling_price_eur_kwh" type="number" step="0.01" min="0" class="form-control" value="0.24" required />
             </div>
 
